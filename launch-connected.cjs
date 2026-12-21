@@ -2,7 +2,7 @@ const { spawn } = require('node:child_process');
 const path = require('node:path');
 const { existsSync } = require('node:fs');
 const { setTimeout: wait } = require('node:timers/promises');
-const PORT=3018; // Keep the older practice server available during the upgrade.
+const PORT=3022; // Keep the older practice server available during the upgrade.
 
 async function ready() {
   try {
@@ -12,7 +12,7 @@ async function ready() {
 }
 
 async function launch() {
-  const exe = path.resolve(__dirname,'../../PlayDominoChoice/Domino.exe');
+  const exe = path.resolve(__dirname,'../../PlayDominoBacks/Domino.exe');
   if (!existsSync(exe)) throw new Error('Connected Windows build is missing.');
   if (!await ready()) {
     console.log('Waiting for Domino and MongoDB...');

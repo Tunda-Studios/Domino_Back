@@ -9,6 +9,7 @@ const PlayerSchema = new mongoose.Schema({
   
   }], 
 
+  earnedCoins: Number,
   wins: { type: Number, default: 0 },      // how many rounds this player has won
   points: { type: Number, default: 0 },    // for 150 or points modes later
   isActive: { type: Boolean, default: true },
@@ -56,6 +57,7 @@ const GameSchema = new mongoose.Schema({
     }],// remaining tiles
 
    
+    lastReward: Number, lastBonus: Number,
     roundNumber: { type: Number, default: 0 },
     targetWins: { type: Number, default: 6 },  // for cutthroat “6ix”
 

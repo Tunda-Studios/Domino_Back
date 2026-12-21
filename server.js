@@ -25,7 +25,9 @@ app.use((req, res, next) => {
   req.userId = req.header('x-user-id');
   next();
 });
-app.use('/api', gameRouter);
+const auth=require('./routes/auth');
+app.use('/api/auth',auth.router);
+app.use('/api',auth.identify,gameRouter);
 
 app.get("/", (req, res) => {
   res.send("Node.js server is running!");
@@ -65,6 +67,10 @@ wss.on('connection', async (ws,req) => {
     const params = new URL(req.url,'http://localhost').searchParams;
     const id = params.get('gameId'), userId = params.get('userId');
     if (!userId || !mongoose.isObjectIdOrHexString(id)) return ws.close(1008);
+    if(userId.startsWith('acct-')){
+      const session=await auth.resolve(req.headers.authorization);
+      if(!session?.user || 'acct-'+session.user._id!==userId) return ws.close(1008);
+    }
     const game = await Game.findOne({_id:id,'players.userId':userId}, {__v:1,practice:1,ownerUserId:1});
     if (!game || (game.practice && game.ownerUserId!==userId)) return ws.close(1008);
     ws.gameId = id;

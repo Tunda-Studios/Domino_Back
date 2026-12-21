@@ -32,8 +32,16 @@ function seatId(game,id) {
   if (!id || game.practice || game.mode!=='cutthroat') return id;
   return 'seat-'+game.players.findIndex(p=>p.userId===id);
 }
-function view(game,userId) {
+async function view(game,userId) {
   const state = game.toObject();
+  if(!game.practice && game.mode==='cutthroat'){
+    const styles=await require('./finishers').styles(game.players.map(p=>p.userId));
+    for(const p of state.players){
+      const style=styles.find(s=>s._id===p.userId);
+      p.theme=style?.seatThemes?.[0]??0;
+      p.effect=style?.equipped??0;
+    }
+  }
   state.viewerIndex=state.players.findIndex(p=>p.userId===userId);
   if (state.turnDeadline && state.turnDeadline<=new Date()) state.status='expired';
   delete state.boneyard;
@@ -57,8 +65,8 @@ function view(game,userId) {
 }
 
 router.post('/practice', async (req,res) => {
-  const game = await gameService.practice(req.userId);
-  res.json(view(game,req.userId));
+  const game = await gameService.practice(req.userId,req.profile?.displayName);
+  res.json(await view(game,req.userId));
 });
 
 router.post('/games', async (req, res) => {
@@ -67,13 +75,13 @@ router.post('/games', async (req, res) => {
       mode: req.body.mode || "cutthroat",
       turnSeconds:req.body.turnSeconds,
       ownerUserId: req.userId,
-      ownerName: req.body.displayName,
+      ownerName: req.profile?.displayName || req.body.displayName,
       maxPlayers: req.body.maxPlayers || 4
     });
 
     gameEvents.emit("update", game);
 
-    res.json(view(game,req.userId));
+    res.json(await view(game,req.userId));
   } catch (e) {
     res.status(400).json({ error: e.message });
   }
@@ -88,7 +96,7 @@ router.get('/games', async (req, res) => {
     const games = await Game.find({ 'players.userId': req.userId })
       .sort({ updatedAt: -1 })
       .limit(50);
-    res.json({ games:games.map(g=>view(g,req.userId)) });
+    res.json({ games:await Promise.all(games.map(g=>view(g,req.userId))) });
   } catch (e) {
     res.status(400).json({ error: e.message });
   }
@@ -98,7 +106,7 @@ router.get('/games', async (req, res) => {
 router.get('/games/:id', async (req, res) => {
   const game = await Game.findOne({_id:req.params.id,'players.userId':req.userId});
   if (!game || (game.practice && game.ownerUserId!==req.userId)) return res.sendStatus(404);
-  res.json(view(game,req.userId));
+  res.json(await view(game,req.userId));
 });
 
 router.post('/games/:id/join', async (req, res) => {
@@ -106,12 +114,12 @@ router.post('/games/:id/join', async (req, res) => {
     const game = await gameService.joinGame({
       gameId: req.params.id,
       userId: req.userId,
-      displayName: req.body.displayName
+      displayName: req.profile?.displayName || req.body.displayName
     });
 
     gameEvents.emit("update", game);
     
-    res.json(view(game,req.userId));
+    res.json(await view(game,req.userId));
   } catch (e) {
     res.status(400).json({ error: e.message });
   }
@@ -124,7 +132,7 @@ router.post('/games/:id/start', async (req, res) => {
      //  Broadcast
     gameEvents.emit("update", game);
 
-    res.json(view(game,req.userId));
+    res.json(await view(game,req.userId));
   } catch (e) {
     res.status(400).json({ error: e.message });
   }
@@ -138,7 +146,7 @@ router.post('/games/:id/move', async (req, res) => {
     if (game.phase==='playing' && !game.practice && next && next.userId!==req.userId && game.status==='in_progress')
       notifyTurn(next.userId,game);
     gameEvents.emit('update',game);
-    res.json(view(game,req.userId));
+    res.json(await view(game,req.userId));
   }
   catch (e) {
     res.status(400).json({ error: e.message });

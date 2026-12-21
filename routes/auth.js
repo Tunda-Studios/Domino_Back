@@ -1,0 +1,154 @@
+const crypto=require('node:crypto');
+const mongoose=require('mongoose');
+const User=require('../models/user');
+const router=require('express').Router();
+const Game=require('../models/game');
+const digest=value=>crypto.createHash('sha256').update(value).digest('hex');
+const Session=mongoose.model('LoginSession',new mongoose.Schema({
+  version:{type:Number,default:0}, _id:String, user:{type:mongoose.Schema.Types.ObjectId,ref:'User',required:true},
+  expires:{type:Date,expires:0,required:true}
+}));
+const attempts=new Map();
+function limit(req,res,next) {
+  const now=Date.now();
+  for(const [ip,a] of attempts) if(a.until<=now) attempts.delete(ip);
+  const a=attempts.get(req.ip)||{until:now+600000,count:0};
+  attempts.set(req.ip,a);
+  if(++a.count>30) return res.status(429).json({error:'Try again later.'});
+  next();
+}
+function profile(user) {
+  return {id:'acct-'+user._id,displayName:user.displayName,email:user.email,
+    linked:user.providers.map(p=>p.provider)};
+}
+async function resolve(header) {
+  if(!/^Bearer sess_[a-f0-9]{64}$/.test(header||'')) return null;
+  const session=await Session.findOne({_id:digest(header.slice(7)),expires:{$gt:new Date()}})
+    .populate('user','displayName email providers isVerified sessionVersion');
+  return session?.user?.isVerified && session.version===session.user.sessionVersion?session:null;
+}
+async function identify(req,res,next) {
+  const header=req.get('authorization');
+  if(header?.startsWith('Bearer sess_')){
+    const session=await resolve(header);
+    if(!session?.user) return res.sendStatus(401);
+    req.sessionId=session.id;
+    req.profile=profile(session.user);
+    req.userId=req.profile.id;
+  } else if(req.userId?.startsWith('acct-')) return res.sendStatus(401);
+  next();
+}
+async function issue(user,res){
+  const token='sess_'+crypto.randomBytes(32).toString('hex');
+  await Session.create({_id:digest(token),user:user._id,version:user.sessionVersion,expires:new Date(Date.now()+7*86400000)});
+  const player=profile(user);
+  const last=await Game.findOne({'players.userId':player.id,mode:'cutthroat',status:{$in:['waiting','in_progress']},
+    $or:[{turnDeadline:null},{turnDeadline:{$gt:new Date()}}]}).sort({updatedAt:-1}).select('_id');
+  res.set('Cache-Control','no-store').json({token,player,gameId:last?.id});
+}
+const mail=require('../services/accountMail');
+const bcrypt=require('bcryptjs');
+const validator=require('validator');
+const validToken=t=>typeof t==='string' && /^[a-f0-9]{64}$/.test(t);
+const invalid='This link is invalid or expired. Request another link in Domino.';
+function page(res,status,title,message,token){
+  const form=token?`<form method="post" action="/api/auth/reset-password/${token}">
+    <label>New password<input type="password" name="password" minlength="12" autocomplete="new-password" required></label>
+    <label>Confirm password<input type="password" name="confirmPassword" minlength="12" autocomplete="new-password" required></label>
+    <button>Reset password</button></form>`:'';
+  return res.status(status).type('html').send(`<!doctype html><html lang="en"><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1"><title>Domino | ${title}</title>
+    <style>body{background:#082429;color:#f9f4e8;font:18px/1.5 system-ui;margin:8vh auto;width:min(90%,440px)}
+    main{background:#103b3d;padding:8%;border:1px solid #ffce6f;border-radius:18px}
+    strong{color:#ffce6f;letter-spacing:.25em}h1{font-size:1.6em}
+    input,button{box-sizing:border-box;padding:14px;width:100%;margin:6px 0 20px;font:inherit;border:0;border-radius:9px}
+    button{background:#ffce6f;color:#082429;font-weight:bold;cursor:pointer}</style>
+    <main><strong>DOMINO</strong><h1>${title}</h1><p>${message}</p>${form}</main></html>`);
+}
+router.use((req,res,next)=>{
+  res.set({'Cache-Control':'no-store','Referrer-Policy':'no-referrer',
+    'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"});
+  next();
+});
+async function sendLink(user,reset){
+  const raw=reset?user.getResetPasswordToken():user.generateVerificationToken();
+  const key=reset?'passwordResetToken':'verificationToken';
+  const expiry=reset?'passwordResetExpires':'verificationTokenExpire';
+  const filter={_id:user._id};
+  if(!reset) filter.isVerified=false;
+  const result=await User.updateOne(filter,{$set:{[key]:user[key],[expiry]:user[expiry]}});
+  if(result.modifiedCount) await mail.deliver(user.email,reset?'reset-password':'verify-email',raw);
+}
+router.post(['/forgot-password','/resend-verification'],limit,async(req,res)=>{
+  const address=typeof req.body?.email==='string'?req.body.email.trim().toLowerCase():'';
+  if(!validator.isEmail(address))return res.status(400).json({error:'Enter your email address.'});
+  const reset=req.path==='/forgot-password';
+  const user=await User.findOne({email:address});
+  if(user && (reset||!user.isVerified)){
+    // Keep the HTTP response independent of provider latency and account existence.
+    sendLink(user,reset).catch(()=>console.error('Domino email delivery failed'));
+  }
+  res.json({message:reset?'If registered, check your email for a password reset link.':
+    'If verification is pending, check your email for a new link.'});
+});
+router.get(['/verify-email','/verify-email/:token'],async(req,res)=>{
+  const token=req.params.token||req.query.token;
+  const user=validToken(token) && await User.findOneAndUpdate({isVerified:false,
+    verificationToken:digest(token),verificationTokenExpire:{$gt:new Date()}},
+    {$set:{isVerified:true},$unset:{verificationToken:1,verificationTokenExpire:1}});
+  return user?page(res,200,'Email verified','Return to Domino and sign in.'):page(res,400,'Verification failed',invalid);
+});
+router.get('/reset-password/:token',async(req,res)=>{
+  const token=req.params.token;
+  const valid=validToken(token)&&await User.exists({passwordResetToken:digest(token),passwordResetExpires:{$gt:new Date()}});
+  return valid?page(res,200,'Reset password','Use at least 12 characters.',token):page(res,400,'Reset unavailable',invalid);
+});
+router.post(['/reset-password','/reset-password/:token'],limit,require('express').urlencoded({extended:false,limit:'4kb'}),async(req,res)=>{
+  const {password,confirmPassword}=req.body||{};
+  const token=req.params.token||req.body?.token;
+  const reply=(status,message,retry=false)=>req.is('application/json')?
+    res.status(status).json(status===200?{message}:{error:message}):
+    page(res,status,status===200?'Password updated':'Reset password',message,retry?token:null);
+  if(!validToken(token))return reply(400,invalid);
+  if(typeof password!=='string'||password.length<12||Buffer.byteLength(password)>72||password!==confirmPassword)
+    return reply(400,'Enter matching passwords with at least 12 characters and at most 72 bytes.',true);
+  const hash=await bcrypt.hash(password,10);
+  const user=await User.findOneAndUpdate({passwordResetToken:digest(token),passwordResetExpires:{$gt:new Date()}},
+    {$set:{password:hash},$inc:{sessionVersion:1},$unset:{passwordResetToken:1,passwordResetExpires:1}});
+  if(!user)return reply(400,invalid);
+  await Session.deleteMany({user:user._id});
+  return reply(200,'Return to Domino and sign in with your new password.');
+});
+
+router.post(['/register','/login'],limit,async(req,res)=>{
+  const {email,password,displayName}=req.body||{};
+  if(typeof email!=='string'||typeof password!=='string'||!password||Buffer.byteLength(password)>72||email.length>254)
+    return res.status(400).json({error:'Check email and password length.'});
+  const address=email.trim().toLowerCase();
+  if(req.path==='/register'){
+    if(password.length<12 || typeof displayName!=='string' || !/^[\p{L}\p{N} _.-]{2,16}$/u.test(displayName.trim()))
+      return res.status(400).json({error:'Use a 2-16 character name and a password of at least 12 characters.'});
+    try {
+      await User.init();
+      const user=await User.create({email:address,password,displayName:displayName.trim(),username:crypto.randomUUID()});
+      try {await sendLink(user,false);}
+      catch {return res.status(503).json({error:'Email unavailable. Use Resend verification to try again.'});}
+      return res.status(202).json({message:'Check your email to activate your account, then sign in.'});
+    } catch(e){
+      if(e.code!==11000 && e.name!=='ValidationError') throw e;
+      return res.status(400).json({error:'Check email or sign in to your existing account.'});
+    }
+  }
+  const user=await User.findOne({email:address}).select('+password');
+  if(!user || !await user.comparePassword(password)) return res.status(401).json({error:'Invalid email or password.'});
+  if(!user.isVerified)return res.status(403).json({error:'Verify your email before signing in. You can request a new link.'});
+  return issue(user,res);
+});
+router.use(identify,(req,res,next)=>req.profile?next():res.sendStatus(401));
+router.get('/me',(req,res)=>res.json(req.profile));
+router.post('/logout',async(req,res)=>{
+  await Session.deleteOne({_id:req.sessionId});
+  res.sendStatus(204);
+});
+router.use((error,req,res,next)=>res.status(500).json({error:'Account service unavailable.'}));
+module.exports={router,identify,resolve};

@@ -23,9 +23,9 @@ function configured(store) {
 // alone (which also appears on the board) cannot authorize a wallet operation.
 function identity(req,res,next) {
   const user=req.userId;
-  if (!user?.startsWith('mobile-')) return next();
+  if (!req.profile && !user?.startsWith('mobile-')) return next();
   const bearer=req.get('authorization')||'';
-  if (!/^Bearer [a-f0-9]{64}$/.test(bearer) || 'mobile-'+hash(bearer.slice(7))!==user)
+  if (!req.profile && (!/^Bearer [a-f0-9]{64}$/.test(bearer) || 'mobile-'+hash(bearer.slice(7))!==user))
     return res.sendStatus(401);
   const s=hash('store:'+user);
   req.storeAccount=[s.slice(0,8),s.slice(8,12),'4'+s.slice(13,16),'a'+s.slice(17,20),s.slice(20,32)].join('-');

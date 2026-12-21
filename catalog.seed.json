@@ -1,0 +1,74 @@
+{
+  "dailyCoins": [5, 5, 10, 10, 15, 15, 25],
+  "roundReward": 10,
+  "winBonus": 15,
+  "bots": [
+    "Maya",
+    "Leo",
+    "Jules"
+  ],
+  "themes": [
+    {
+      "name": "Ivory",
+      "enabled": true,
+      "price": 0,
+      "currency": "free"
+    },
+    {
+      "name": "Lagoon",
+      "enabled": true,
+      "price": 0,
+      "currency": "free"
+    },
+    {
+      "name": "Ember",
+      "enabled": true,
+      "price": 0,
+      "currency": "free"
+    },
+    {
+      "name": "Orchid",
+      "enabled": true,
+      "price": 0,
+      "currency": "free"
+    },
+    {
+      "name": "Midnight",
+      "enabled": true,
+      "price": 0,
+      "currency": "free"
+    },
+    {
+      "name": "Jade",
+      "enabled": true,
+      "price": 40,
+      "currency": "Coins"
+    },
+    {
+      "name": "Crimson",
+      "enabled": true,
+      "price": 60,
+      "currency": "Rubies"
+    }
+  ],
+  "effects": [
+    {
+      "name": "Gold Rush",
+      "enabled": true,
+      "price": 0,
+      "currency": "free"
+    },
+    {
+      "name": "Voltage",
+      "enabled": true,
+      "price": 30,
+      "currency": "Coins"
+    },
+    {
+      "name": "Meteor",
+      "enabled": true,
+      "price": 60,
+      "currency": "Rubies"
+    }
+  ]
+}

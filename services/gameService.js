@@ -1,4 +1,5 @@
 const {getRules} = require('./rules')
+const {catalog,prior}=require('./catalog');
 const Game = require('../models/game');
 
 async function createGame({ mode, ownerUserId, ownerName, maxPlayers, turnSeconds=86400 }) {
@@ -45,10 +46,11 @@ async function startGame(gameId, userId) {
   return game;
 }
 
-async function practice(userId) {
+async function practice(userId,name='You') {
+  const config=await catalog();
   const game = new Game({
     mode:'cutthroat', practice:true, ownerUserId:userId,
-    players:['You','Maya','Leo','Jules'].map((displayName,i) => ({
+    players:[name,...config.bots].map((displayName,i) => ({
       userId:i ? 'bot-'+i : userId, displayName
     }))
   });
@@ -106,6 +108,15 @@ async function playMove({ gameId, userId, tile, end, action, revision }) {
 
   const roundCheck = rules.checkRoundOver(game);
   if (roundCheck.isOver) {
+    if(game.mode==='cutthroat'){
+      const config=await catalog();
+      game.lastReward=config.roundReward;
+      game.lastBonus=config.winBonus;
+      for(const p of game.players) {
+        p.earnedCoins??=prior(game.roundNumber-1,p.wins);
+        p.earnedCoins+=config.roundReward+(roundCheck.winnerUserId===p.userId?config.winBonus:0);
+      }
+    }
     const matchCheck = rules.checkMatchOver(game);
 
     if (matchCheck.isOver) {

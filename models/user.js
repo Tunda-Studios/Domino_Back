@@ -30,12 +30,10 @@ const userSchema = new mongoose.Schema(
 
     firstName: {
       type: String,
-      required: [true, 'First name is required'],
     },
 
     lastName: {
       type: String,
-      required: [true, 'Last name is required'],
     },
 
     // Visible in Unity + Domino game
@@ -76,6 +74,7 @@ const userSchema = new mongoose.Schema(
     },
 
     // Email verification
+    sessionVersion:{type:Number,default:0},
     isVerified: {
       type: Boolean,
       default: false,
@@ -135,7 +134,7 @@ userSchema.methods.addProvider = function (provider, providerId, email) {
 // Email verification token
 userSchema.methods.generateVerificationToken = function () {
   const token = crypto.randomBytes(32).toString('hex');
-  this.verificationToken = token;
+  this.verificationToken = crypto.createHash('sha256').update(token).digest('hex');
   this.verificationTokenExpire = Date.now() + 60 * 60 * 1000; // 1 hour
   return token;
 };

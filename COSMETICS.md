@@ -2,9 +2,31 @@
 
 ## Run locally
 
-Run `PlayDomino.cmd` on Windows from the backend checkout with Node.js installed. It uses the Windows build at `../../PlayDominoChoice/Domino.exe` and starts the local service if needed. For a source checkout, run `npm install` in the backend and set MONGO_CONN_URL and PORT=3001 in the ignored .env. Start with `npm start`. Open DominoTableScene in Unity 6.6.7 and press Play. Use Shop to preview a hand and board, or FX to watch a finishing move. Review the price before confirming or cancel to keep your balance. Real-money Ruby purchases are disabled on Windows and in the Unity Editor.
+Run `PlayDomino.cmd` on Windows from the backend checkout with Node.js installed. It uses the Windows build at `../../PlayDominoEmail/Domino.exe` and starts the local service if needed. For a source checkout, run `npm install` in the backend and set MONGO_CONN_URL and PORT=3022 in the ignored .env. Start with `npm start`. Open DominoTableScene in Unity 6.6.7 and press Play. Use Shop to preview a hand and board, or FX to watch a finishing move. Review the price before confirming or cancel to keep your balance. Real-money Ruby purchases are disabled on Windows and in the Unity Editor.
 
-## Balances
+## Accounts and shop settings
+
+Register with a display name, email address and password. Verify the email before signing in. Earlier unverified accounts need Resend verification. Enter your email first to use either recovery button.
+
+### Email setup
+
+Set DOMINO_PUBLIC_URL to the public HTTPS origin hosting the Domino backend. The local default points to this computer only. Set EMAIL_USER to an authorized sender and configure BREVO_SMTP_SERVER, BREVO_SMTP_LOGIN and BREVO_SMTP_PASSWORD in the ignored .env. DOMINO_MAIL_ENV can reference an existing local dotenv file for those four values. An explicit BREVO_API_KEY in Domino's own environment selects Brevo HTTPS delivery instead. Keep keys out of source control.
+
+Verification links last one hour. Password reset links last 15 minutes. A new request supersedes the earlier link. A successful reset revokes previous sessions. Login still requires verification. Run node test-accounts.cjs to exercise the flows against isolated data with captured mail.
+
+### Playing Choose Home to sign out. Each app launch asks for sign-in again. Guest profiles stay separate from registered accounts. Guest is the path to existing device-based practice games. The last active table, inventory and seat preferences are restored for a registered account on login. Offline mode still uses local preferences.
+
+MongoDB stores settings in the `domino_settings` collection under `_id: "shop"`. The backend inserts `catalog.seed.json` only on first use. Edit the document to change names, enabled flags, prices, currencies, practice bot names, roundReward and winBonus. Reopen the shop to refresh. A purchase using an old price is rejected. The reward applied at round completion stays with that round.
+
+Theme and effect array positions are stable Unity artwork IDs. Keep their order and length. Hide a listing with enabled=false. Keep the first item in each list free and enabled. Use currency free with price 0, or Coins or Rubies with a positive integer price. Additional artwork and animations require a client update.
+
+Run `node test-accounts.cjs` with port 3021 free. It uses a randomized test database and clears test records. The account provider schema includes Facebook. A future integration needs a Meta app and server-side verification of provider identity before linking it to a signed-in account. No Facebook sign-in endpoint is enabled.
+
+## Daily sign-in
+
+After login, Home shows the seven daily Coin amounts. Select Claim to collect once per UTC day. A missed day restarts the schedule and a completed week cycles back to day one. Guests can browse the schedule. Only signed-in accounts can claim. Change the seven positive integer values in `domino_settings.shop` under `dailyCoins` to adjust future rewards. The inventory stores the last claim day and cumulative daily Coins separately from match earnings.
+
+## Initial balances and prices
 
 The server counts 10 Coins per finished practice or live Cutthroat round plus 15 for a win. Coins can unlock Voltage (30) and Jade (40). Previous gameplay rewards and spending count as Coins. Gold Rush and the original five tile themes are included. Meteor and Crimson each cost 60 Rubies. Previews cost nothing. The server accepts a product ID and amount only from its own catalog. No conversion from Coins to Rubies exists.
 

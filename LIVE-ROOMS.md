@@ -1,8 +1,8 @@
 # Four-player Cutthroat
 
-Run PlayDomino.cmd for the usual profile. Run PlayFour.cmd for four local windows with separate saved profiles. Keep one window per profile. The launchers start the local Node backend on loopback port 3018 and require the MongoDB connection in .env.
+Run PlayDomino.cmd for the usual profile. Run PlayFour.cmd for four local windows with separate saved profiles. Keep one window per profile. The launchers start the local Node backend on loopback port 3022 and require the MongoDB connection in .env.
 
-1. In one window select Rooms, select the time per turn and choose Host room. The default is one day. Tap the duration to cycle through one hour and five minutes.
+1. Sign in with separate accounts or select Guest in each window. In one window select Rooms, select the time per turn and choose Host room. The default is one day. Tap the duration to cycle through one hour and five minutes.
 2. Choose Copy code. In the other three windows select Rooms and Join copied.
 3. When all four seats are filled, the host chooses Start match. The player holding double six opens. Each player controls only the hand at the bottom.
 4. After a round any player can choose Next round. First to six wins.
