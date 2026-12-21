@@ -16,19 +16,13 @@ require(__basedir + "/helpers/mongoose");
 const mongoose = require('mongoose');
 
 const gameRouter = require('./routes/game');
+const Game = require('./models/game'); // Added import for Game model
 const { type } = require('os');
 
 app.use(express.json());
 
 app.use((req, res, next) => {
-  console.log("====== NEW REQUEST ======");
-  console.log(req.method, req.url);
-  console.log("All headers:", req.headers);
-  const userId = req.header('x-user-id'); 
-  console.log("Middleware - x-user-id:", userId);
-  if (userId) {
-    req.userId = userId;
-  }
+  req.userId = req.header('x-user-id');
   next();
 });
 app.use('/api', gameRouter);
@@ -55,16 +49,6 @@ app.get('/debug/mongo', (req, res) => {
   });
 });
 
-app.get('/debug/games-all', async (req, res) => {
-  console.log("Fetching all games for debug");
-  try {
-    const games = await Game.find().limit(10);
-    res.json({ count: games.length, games });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
 //create http server + websockets
 const server = http.createServer(app);
 
@@ -74,38 +58,29 @@ const wss = new WebSocket.Server({ server });
 console.log("WebSocket server created");
 
 //handle websocket connections
-wss.on("connection", (ws) => {
-  console.log(" WS client connected");
-
-  ws.on("close", () => {
-    console.log(" WS client disconnected");
-  });
-
-  ws.on("message", (msg) => {
-    console.log(" WS message:", msg.toString());
-  });
-
-  // handshake test
-  ws.send(JSON.stringify({ type: "hello", msg: "connected" }));
+// A notification contains only a revision. Clients fetch their own filtered view.
+wss.on('connection', async (ws,req) => {
+  ws.on('error',()=>ws.terminate());
+  try {
+    const params = new URL(req.url,'http://localhost').searchParams;
+    const id = params.get('gameId'), userId = params.get('userId');
+    if (!userId || !mongoose.isObjectIdOrHexString(id)) return ws.close(1008);
+    const game = await Game.findOne({_id:id,'players.userId':userId}, {__v:1,practice:1,ownerUserId:1});
+    if (!game || (game.practice && game.ownerUserId!==userId)) return ws.close(1008);
+    ws.gameId = id;
+    if (ws.readyState===WebSocket.OPEN)
+      ws.send(JSON.stringify({type:'init',gameId:id,revision:game.__v}));
+  } catch { ws.close(1011); }
 });
 
-//broadcast game updates
-
-gameEvents.on("Update", (game) => {
-const json = JSON.stringify({type: "Update", game: game});
+gameEvents.on('update',game => {
+  const gameId = String(game._id);
+  const message = JSON.stringify({type:'update',gameId,revision:game.__v});
+  for (const client of wss.clients)
+    if (client.gameId===gameId && client.readyState===WebSocket.OPEN) client.send(message);
 });
-
- console.log(" Broadcasting update to clients...");
-
- wss.clients.forEach(client => {
-    if (client.readyState === 1) {
-      client.send(json);
-    }
-  });
-
-
 
 // Start the server
-server.listen(port, () => {
+server.listen(port, process.env.HOST || '127.0.0.1', () => {
   console.log(` HTTP + WS running on port ${port}`);
 });

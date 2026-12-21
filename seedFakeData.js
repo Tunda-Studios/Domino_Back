@@ -25,6 +25,17 @@
     return deck;
   }
 
+  let connectionCount = 0;
+
+  function getNextTestUserId() {
+    const users = ["u1", "u2", "u3", "u4"];
+
+    const id = users[connectionCount % users.length];
+    connectionCount++;
+
+    return id;
+  }
+
   // Simple Fisher–Yates shuffle
   function shuffleDeck(deck) {
     const arr = [...deck];

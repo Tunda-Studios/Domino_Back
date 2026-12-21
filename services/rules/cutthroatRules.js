@@ -1,8 +1,27 @@
 const rules = require('../gameRules');
 
 const Max_PIP = 6;
+const toTile = ([left,right]) => ({left,right});
+
+function fits(game, tile, end) {
+  if (!game.board.length) return !!game.lastRoundWinnerUserId || (tile.left === 6 && tile.right === 6);
+  const value = end === 'left' ? game.leftEnd : game.rightEnd;
+  return tile.left === value || tile.right === value;
+}
+
+function pick(game, player) {
+  let best = null;
+  for (const t of player.hand) {
+    const end = fits(game,t,'left') ? 'left' : fits(game,t,'right') ? 'right' : null;
+    if (end && (!best || t.left+t.right > best.tile[0]+best.tile[1])) {
+      best = {tile:[t.left,t.right],end};
+    }
+  }
+  return best;
+}
 
 module.exports = {
+  pick,
    initMatch(game) {
     game.targetWins = 6;                 // play to 6
     game.roundNumber = 0;
@@ -16,60 +35,24 @@ module.exports = {
 
  // Each time a new round starts
   initRound(game) {
-    const deck = rules.shuffle(rules.createDeck(MAX_PIP));
+    const deck = rules.shuffle(rules.createDeck(Max_PIP));
     const handSize = rules.defaultHandSize('cutthroat');
     const { hands, boneyard } = rules.deal(deck, game.players.length, handSize);
 
     game.players.forEach((p, i) => {
-      p.hand = hands[i];
+      p.hand = hands[i].map(toTile);
     });
 
-    game.boneyard = boneyard;
+    game.boneyard = boneyard.map(toTile);
     game.board = [];
 
-    const isFirstRound = game.roundNumber === 0;
-    game.roundNumber += 1;
-
-    let starterIndex = 0;
-
-    if (isFirstRound) {
-      // FIRST ROUND: player with [6,6] starts
-      const D6 = JSON.stringify([6, 6]);
-      for (let i = 0; i < game.players.length; i++) {
-        const hasD6 = game.players[i].hand.some(
-          (t) => JSON.stringify(t) === D6
-        );
-        if (hasD6) {
-          starterIndex = i;
-          break;
-        }
-      }
-    } else {
-      // LATER ROUNDS
-      if (game.lastRoundWinnerUserId) {
-        // last real winner starts
-        const idx = game.players.findIndex(
-          (p) => p.userId === game.lastRoundWinnerUserId
-        );
-        if (idx !== -1) {
-          starterIndex = idx;
-        }
-      } else {
-        // previous round was a void lock → double six starts again
-        const D6 = JSON.stringify([6, 6]);
-        for (let i = 0; i < game.players.length; i++) {
-          const hasD6 = game.players[i].hand.some(
-            (t) => JSON.stringify(t) === D6
-          );
-          if (hasD6) {
-            starterIndex = i;
-            break;
-          }
-        }
-      }
-    }
-
-    game.currentTurnIndex = starterIndex;
+    game.leftEnd = game.rightEnd = null;
+    game.phase = 'playing';
+    game.roundNumber++;
+    game.currentTurnIndex = game.players.findIndex(p => game.lastRoundWinnerUserId
+      ? p.userId === game.lastRoundWinnerUserId
+      : p.hand.some(t => t.left === 6 && t.right === 6));
+    if (game.currentTurnIndex < 0) throw new Error('No starting player');
     game.status = 'in_progress';
 
     // clear temp round stuff
@@ -80,7 +63,7 @@ module.exports = {
   // Apply a single move
   // move: { userId, tile: [a,b] | null (pass), end: "left" | "right" }
   handleMove(game, { userId, tile, end }) {
-    if (game.status !== 'in_progress') {
+    if (game.status !== 'in_progress' || game.phase !== 'playing') {
       throw new Error('Game not in progress');
     }
 
@@ -90,22 +73,29 @@ module.exports = {
     }
 
     // PASS / blocked (no tile)
-    if (!tile) {
+    if (tile === null) {
+      if (pick(game,currentPlayer)) throw new Error('Cannot pass with a playable tile');
       game.currentTurnIndex =
         (game.currentTurnIndex + 1) % game.players.length;
       return;
     }
 
-    const tileStr = JSON.stringify(tile);
-    const handIndex = currentPlayer.hand.findIndex(
-      (t) => JSON.stringify(t) === tileStr
-    );
-    if (handIndex === -1) throw new Error('Tile not in hand');
-    if (!rules.canPlay(tile, game.board)) throw new Error('Tile cannot be played');
+    if (!Array.isArray(tile) || tile.length !== 2 || !['left','right'].includes(end))
+      throw new Error('Expected a tile and left or right');
+    const index = currentPlayer.hand.findIndex(t => t.left === tile[0] && t.right === tile[1]);
+    if (index < 0) throw new Error('Tile not in hand');
+    if (!fits(game,currentPlayer.hand[index],end)) throw new Error('Invalid placement');
 
-    // play tile
-    game.board = rules.placeTile(tile, game.board, end);
-    currentPlayer.hand.splice(handIndex, 1);
+    let [left,right] = tile;
+    const prepend = end === 'left';
+    if (game.board.length && (prepend ? right !== game.leftEnd : left !== game.rightEnd))
+      [left,right] = [right,left];
+    const placed = {left,right,playedBy:userId,side:end};
+    if (prepend) game.board.unshift(placed);
+    else game.board.push(placed);
+    game.leftEnd = game.board[0].left;
+    game.rightEnd = game.board[game.board.length-1].right;
+    currentPlayer.hand.splice(index,1);
 
     // BREAK OUT (no tiles left) → instant round winner
     if (currentPlayer.hand.length === 0) {
@@ -131,9 +121,7 @@ module.exports = {
     }
 
     // Case 2: check for lock (no one can play)
-    const anyPlayable = game.players.some((p) =>
-      p.hand.some((tile) => rules.canPlay(tile, game.board))
-    );
+    const anyPlayable = game.players.some(p => pick(game,p));
 
     if (!anyPlayable) {
       // LOCK: find lowest pip total
@@ -141,7 +129,7 @@ module.exports = {
       let lowestPlayer = null;
 
       for (const p of game.players) {
-        const sum = p.hand.reduce((acc, t) => acc + t[0] + t[1], 0);
+        const sum = p.hand.reduce((acc, t) => acc + t.left + t.right, 0);
         if (sum < lowestSum) {
           lowestSum = sum;
           lowestPlayer = p;

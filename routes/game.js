@@ -7,16 +7,39 @@ const notifyTurn  = require('../helpers/notifs');
 
 //router.use(optionalAuth);
 
-// 🔔 stub – later you can hook into FCM / OneSignal
+// stub – later you can hook into FCM / OneSignal
 async function sendTurnNotification(userId, game) {
-  console.log(`🔔 [NOTIFY] It is now user ${userId}'s turn in game ${game._id}`);
+  console.log(` [NOTIFY] It is now user ${userId}'s turn in game ${game._id}`);
   // TODO: integrate with FCM / OneSignal / email / whatever
 }
 
-// 🔹 DEBUG: quick test route → GET /api/ping
+// DEBUG: quick test route GET /api/ping
 router.get('/ping', (req, res) => {
   console.log('in /api/ping, req.userId =', req.userId);
   res.json({ ok: true, userId: req.userId || null });
+});
+
+router.use((req,res,next) => {
+  if (!req.userId) return res.status(401).json({error:'Missing x-user-id'});
+  next();
+});
+
+function view(game,userId) {
+  const state = game.toObject();
+  if (game.practice) {
+    for (const p of state.players) {
+      p.count = p.hand.length;
+      if (p.userId !== userId) delete p.hand;
+    }
+    state.lastMove = state.moves.at(-1);
+    delete state.moves;
+  }
+  return state;
+}
+
+router.post('/practice', async (req,res) => {
+  const game = await gameService.practice(req.userId);
+  res.json(view(game,req.userId));
 });
 
 router.post('/games', async (req, res) => {
@@ -45,7 +68,7 @@ router.get('/games', async (req, res) => {
     const games = await Game.find({ 'players.userId': req.userId })
       .sort({ updatedAt: -1 })
       .limit(50);
-    res.json({ games });
+    res.json({ games:games.map(g=>view(g,req.userId)) });
   } catch (e) {
     res.status(400).json({ error: e.message });
   }
@@ -53,8 +76,9 @@ router.get('/games', async (req, res) => {
 
 // GET one -> GET /api/games/:id
 router.get('/games/:id', async (req, res) => {
-  const game = await Game.findById(req.params.id);
-  res.json(game);
+  const game = await Game.findOne({_id:req.params.id,'players.userId':req.userId});
+  if (!game || (game.practice && game.ownerUserId!==req.userId)) return res.sendStatus(404);
+  res.json(view(game,req.userId));
 });
 
 router.post('/games/:id/join', async (req, res) => {
@@ -75,9 +99,9 @@ router.post('/games/:id/join', async (req, res) => {
 
 router.post('/games/:id/start', async (req, res) => {
   try {
-    const game = await gameService.startGame(req.params.id);
+    const game = await gameService.startGame(req.params.id,req.userId);
 
-     // ⭐ Broadcast
+     //  Broadcast
     gameEvents.emit("update", game);
 
     res.json(game);
@@ -88,45 +112,13 @@ router.post('/games/:id/start', async (req, res) => {
 
 router.post('/games/:id/move', async (req, res) => {
    try {
-    const { tile, end } = req.body;
-
-    // 1️⃣ Play move using your game service (your rules module used inside)
-    let game = await gameService.playMove({
-      gameId: req.params.id,
-      userId: req.userId,
-      tile,
-      end
-    });
-
-    // Reload fresh version (to include rule-based updates)
-    game = await Game.findById(req.params.id);
-
-    // 2️⃣ Append move to history
-    game.moves.push({
-      userId: req.userId,
-      tile,
-      end,
-      createdAt: new Date()
-    });
-
-    // 3️⃣ Update inbox sorting
-    game.lastMoveAt = new Date();
-
-    // 4️⃣ Determine next player after your rules update game.currentTurnIndex
+    const {tile,end,action,revision} = req.body;
+    const game = await gameService.playMove({gameId:req.params.id,userId:req.userId,tile,end,action,revision});
     const next = game.players[game.currentTurnIndex];
-
-    // Save database changes
-    await game.save();
-
-    // 5️⃣ Notify the next player (if they are not the mover)
-    if (next && next.userId !== req.userId) {
-      notifyTurn(next.userId, game);    // we implement below
-    }
-
-    // 6️⃣ Broadcast to that game's websocket room
-    gameEvents.emit("update", game);
-
-    res.json(game);
+    if (!game.practice && next && next.userId!==req.userId && game.status==='in_progress')
+      notifyTurn(next.userId,game);
+    gameEvents.emit('update',game);
+    res.json(view(game,req.userId));
   }
   catch (e) {
     res.status(400).json({ error: e.message });
@@ -135,11 +127,6 @@ router.post('/games/:id/move', async (req, res) => {
 
 router.get('/a', async (req, res) => {
    res.send("game route reach");
-});
-
-router.get('/:id', async (req, res) => {
-  const game = await Game.findById(req.params.id);
-  res.json(game);
 });
 
 // GET /api/games/inbox
@@ -181,11 +168,14 @@ router.get('/games-inbox', async (req, res) => {
 });
 
 router.get('/games/:id/history', async (req, res) => {
-  const game = await Game.findById(req.params.id, { moves: 1 });
+  const game = await Game.findOne({_id:req.params.id,'players.userId':req.userId}, { moves: 1 });
   if (!game) return res.status(404).json({ error: "Game not found" });
   res.json({ moves: game.moves });
 });
 
 
 
+router.use((err,req,res,next) => {
+  res.status(err.name==='CastError' ? 400 : 500).json({error:'Could not load game'});
+});
 module.exports = router;

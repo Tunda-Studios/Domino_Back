@@ -1,6 +1,4 @@
 const mongoose = require('mongoose');
-const { type } = require('os');
-
 
 const PlayerSchema = new mongoose.Schema({
   userId: { type: String, required: true }, // later: real User._id
@@ -33,7 +31,7 @@ const GameSchema = new mongoose.Schema({
       default: 'playing'
     },
     
-    leftEnd: {type: Number, default: nulll},
+    leftEnd: {type: Number, default: null},
     rightEnd: {type: Number, default: null},
 
     board: [{
@@ -43,13 +41,17 @@ const GameSchema = new mongoose.Schema({
       side: {type: String, enum: ['left', 'right']}
     }
     ],
+    practice: {type:Boolean, default:false},
     ownerUserId: { type: String, required: true },
     players: { type: [PlayerSchema], default: [] },
     maxPlayers: { type: Number, default: 4 },
 
     currentTurnIndex: { type: Number, default: 0 },
     //board: { type: [[Number]], default: [] },   // placed tiles in order
-    boneyard: { type: [[Number]], default: [] },// remaining tiles
+    boneyard: [{
+      left: Number,
+      right: Number
+    }],// remaining tiles
 
    
     roundNumber: { type: Number, default: 0 },
@@ -71,12 +73,13 @@ const GameSchema = new mongoose.Schema({
         },
         side: {type: String, enum: ['left', 'right']},
         turnIndex: Number,
+        roundNumber: Number,
         createdAt: { type: Date, default: Date.now }
       }
     ],
     // for inbox ordering / metadata
     lastMoveAt: { type: Date, default: Date.now },
 
-}, { timestamps: true } );
+}, { timestamps: true, optimisticConcurrency: true } );
 
 module.exports = mongoose.model('Game', GameSchema);
