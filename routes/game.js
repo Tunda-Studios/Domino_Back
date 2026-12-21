@@ -24,12 +24,31 @@ router.use((req,res,next) => {
   next();
 });
 
+router.use(require('../services/storeBilling').identity);
+router.use('/finishers',require('./finishers'));
+
+// Local guest IDs are bearer credentials. Never publish another player's ID.
+function seatId(game,id) {
+  if (!id || game.practice || game.mode!=='cutthroat') return id;
+  return 'seat-'+game.players.findIndex(p=>p.userId===id);
+}
 function view(game,userId) {
   const state = game.toObject();
-  if (game.practice) {
+  state.viewerIndex=state.players.findIndex(p=>p.userId===userId);
+  if (state.turnDeadline && state.turnDeadline<=new Date()) state.status='expired';
+  delete state.boneyard;
+  {
     for (const p of state.players) {
       p.count = p.hand.length;
       if (p.userId !== userId) delete p.hand;
+    }
+    if (!game.practice && game.mode==='cutthroat') {
+      const id=value=>seatId(game,value);
+      for (const p of state.players) p.userId=id(p.userId);
+      for (const tile of state.board) tile.playedBy=id(tile.playedBy);
+      for (const key of ['ownerUserId','matchWinnerUserId','lastRoundWinnerUserId']) state[key]=id(state[key]);
+      state.sixedPlayerIds=state.sixedPlayerIds.map(id);
+      if (state.moves.length) state.moves.at(-1).userId=id(state.moves.at(-1).userId);
     }
     state.lastMove = state.moves.at(-1);
     delete state.moves;
@@ -45,7 +64,8 @@ router.post('/practice', async (req,res) => {
 router.post('/games', async (req, res) => {
   try {
     const game = await gameService.createGame({
-      mode: req.body.mode,
+      mode: req.body.mode || "cutthroat",
+      turnSeconds:req.body.turnSeconds,
       ownerUserId: req.userId,
       ownerName: req.body.displayName,
       maxPlayers: req.body.maxPlayers || 4
@@ -53,7 +73,7 @@ router.post('/games', async (req, res) => {
 
     gameEvents.emit("update", game);
 
-    res.json(game);
+    res.json(view(game,req.userId));
   } catch (e) {
     res.status(400).json({ error: e.message });
   }
@@ -91,7 +111,7 @@ router.post('/games/:id/join', async (req, res) => {
 
     gameEvents.emit("update", game);
     
-    res.json(game);
+    res.json(view(game,req.userId));
   } catch (e) {
     res.status(400).json({ error: e.message });
   }
@@ -104,7 +124,7 @@ router.post('/games/:id/start', async (req, res) => {
      //  Broadcast
     gameEvents.emit("update", game);
 
-    res.json(game);
+    res.json(view(game,req.userId));
   } catch (e) {
     res.status(400).json({ error: e.message });
   }
@@ -115,7 +135,7 @@ router.post('/games/:id/move', async (req, res) => {
     const {tile,end,action,revision} = req.body;
     const game = await gameService.playMove({gameId:req.params.id,userId:req.userId,tile,end,action,revision});
     const next = game.players[game.currentTurnIndex];
-    if (!game.practice && next && next.userId!==req.userId && game.status==='in_progress')
+    if (game.phase==='playing' && !game.practice && next && next.userId!==req.userId && game.status==='in_progress')
       notifyTurn(next.userId,game);
     gameEvents.emit('update',game);
     res.json(view(game,req.userId));
@@ -144,7 +164,8 @@ router.get('/games-inbox', async (req, res) => {
     // Map to a light-weight inbox DTO
     const result = games.map(g => {
       const currentPlayer = g.players[g.currentTurnIndex];
-      const myTurn = currentPlayer && currentPlayer.userId === userId;
+      const expired=g.turnDeadline && g.turnDeadline<=new Date();
+      const myTurn = !expired && g.status==='in_progress' && g.phase==='playing' && currentPlayer && currentPlayer.userId === userId;
 
       const opponentNames = g.players
         .filter(p => p.userId !== userId)
@@ -153,11 +174,11 @@ router.get('/games-inbox', async (req, res) => {
       return {
         _id: g._id,
         mode: g.mode,
-        status: g.status,
+        status: expired?'expired':g.status, turnDeadline:g.turnDeadline,
         myTurn,
         opponentNames,
         lastMoveAt: g.lastMoveAt || g.updatedAt,
-        lastRoundWinnerUserId: g.lastRoundWinnerUserId || null
+        lastRoundWinnerUserId: seatId(g,g.lastRoundWinnerUserId) || null
       };
     });
 
@@ -168,9 +189,9 @@ router.get('/games-inbox', async (req, res) => {
 });
 
 router.get('/games/:id/history', async (req, res) => {
-  const game = await Game.findOne({_id:req.params.id,'players.userId':req.userId}, { moves: 1 });
+  const game = await Game.findOne({_id:req.params.id,'players.userId':req.userId}, { moves: 1,players:1,practice:1,mode:1 });
   if (!game) return res.status(404).json({ error: "Game not found" });
-  res.json({ moves: game.moves });
+  res.json({ moves: game.moves.map(m=>({...m.toObject(),userId:seatId(game,m.userId)})) });
 });
 
 

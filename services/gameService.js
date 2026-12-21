@@ -1,8 +1,11 @@
 const {getRules} = require('./rules')
 const Game = require('../models/game');
 
-async function createGame({ mode, ownerUserId, ownerName, maxPlayers }) {
+async function createGame({ mode, ownerUserId, ownerName, maxPlayers, turnSeconds=86400 }) {
+  if (mode==='cutthroat' && maxPlayers!==4) throw Error('Four seats required');
+  if (![300,3600,86400].includes(turnSeconds)) throw Error('Invalid turn duration');
   const game = new Game({
+    turnSeconds,
     mode,
     ownerUserId,
     maxPlayers,
@@ -14,15 +17,17 @@ async function createGame({ mode, ownerUserId, ownerName, maxPlayers }) {
 }
 
 async function joinGame({ gameId, userId, displayName }) {
+  // Adding the seat and checking capacity must be one write.
+  const joined = await Game.findOneAndUpdate({
+    _id:gameId,status:'waiting','players.userId':{$ne:userId},
+    $expr:{$lt:[{$size:'$players'},'$maxPlayers']}
+  },{$push:{players:{userId,displayName}},$inc:{__v:1}},{new:true,runValidators:true});
+  if (joined) return joined;
   const game = await Game.findById(gameId);
   if (!game) throw new Error("Game not found");
+  if (!game.practice && game.players.some(p => p.userId === userId)) return game;
   if (game.status !== 'waiting') throw new Error('Already started');
-  if (game.players.some(p => p.userId === userId)) return game;
-  if (game.players.length >= game.maxPlayers) throw new Error("Game full");
-
-  game.players.push({ userId, displayName, wins: 0 });
-  await game.save();
-  return game;
+  throw Error('Game full');
 }
 
 async function startGame(gameId, userId) {
@@ -34,6 +39,7 @@ async function startGame(gameId, userId) {
   const rules = getRules(game.mode);
   rules.initMatch(game);
   rules.initRound(game);
+  resetClock(game);
 
   await game.save();
   return game;
@@ -52,6 +58,12 @@ async function practice(userId) {
   return game.save();
 }
 
+function resetClock(game) {
+  if (!game.practice && game.mode==='cutthroat')
+    game.turnDeadline=game.status==='in_progress' && game.phase==='playing'
+      ? new Date(Date.now()+1000*game.turnSeconds) : undefined;
+}
+
 async function playMove({ gameId, userId, tile, end, action, revision }) {
   const game = await Game.findById(gameId);
   if (!game) throw new Error("Game not found");
@@ -59,6 +71,19 @@ async function playMove({ gameId, userId, tile, end, action, revision }) {
   const rules = getRules(game.mode);
 
   const turnIndex = game.currentTurnIndex;
+  if (!game.practice && game.mode==='cutthroat') {
+    if (!game.players.some(p=>p.userId===userId)) throw Error('Not seated');
+    if (game.turnDeadline && game.turnDeadline<=new Date()) throw Error('Turn expired');
+    if (revision!==game.__v || game.status!=='in_progress') throw Error('Refresh table');
+    if (action==='deal' && game.phase==='round_end') {
+      rules.initRound(game);
+      resetClock(game);
+      return game.save();
+    }
+    if (action && !['play','pass'].includes(action)) throw Error('Invalid live action');
+    if (action==='pass' && tile!=null) throw Error('Unexpected tile');
+    if (action==='pass') tile=null;
+  }
   if (game.practice) {
     if (game.ownerUserId !== userId) throw new Error('Not your table');
     if (revision !== game.__v || game.status !== 'in_progress') throw new Error('Refresh table');
@@ -88,13 +113,14 @@ async function playMove({ gameId, userId, tile, end, action, revision }) {
       game.phase = 'round_end';
       game.matchWinnerUserId = matchCheck.winnerUserId;
       game.sixedPlayerIds = matchCheck.sixedPlayerIds || [];
-    } else if (game.practice) {
+    } else if (game.practice || game.mode==='cutthroat') {
       game.phase = 'round_end';
     } else {
       rules.initRound(game);
     }
   }
 
+  resetClock(game);
   await game.save();
   return game;
 }

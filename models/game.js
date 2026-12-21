@@ -41,6 +41,8 @@ const GameSchema = new mongoose.Schema({
       side: {type: String, enum: ['left', 'right']}
     }
     ],
+    turnSeconds:{type:Number,default:86400},
+    turnDeadline:Date,
     practice: {type:Boolean, default:false},
     ownerUserId: { type: String, required: true },
     players: { type: [PlayerSchema], default: [] },
