@@ -1,0 +1,14 @@
+.env
+.env.*
+node_modules/
+*.log
+.DS_Store
+Thumbs.db
+dist/
+build/
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+antigravity.md
+.github/copilot-instructions.md
+.agents/

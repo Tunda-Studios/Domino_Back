@@ -1,0 +1,7 @@
+/AGENTS.md export-ignore
+/CLAUDE.md export-ignore
+/GEMINI.md export-ignore
+/antigravity.md export-ignore
+/.github/copilot-instructions.md export-ignore
+/.agents export-ignore
+/.agents/** export-ignore
