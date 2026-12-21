@@ -1,11 +1,12 @@
-# Four-player Cutthroat
+# Cutthroat lobby
 
 Run PlayDomino.cmd for the usual profile. Run PlayFour.cmd for four local windows with separate saved profiles. Keep one window per profile. The launchers start the local Node backend on loopback port 3022 and require the MongoDB connection in .env.
 
-1. Sign in with separate accounts or select Guest in each window. In one window select Rooms, select the time per turn and choose Host room. The default is one day. Tap the duration to cycle through one hour and five minutes.
-2. Choose Copy code. In the other three windows select Rooms and Join copied.
-3. When all four seats are filled, the host chooses Start match. The player holding double six opens. Each player controls only the hand at the bottom.
-4. After a round any player can choose Next round. First to six wins.
+From Home open Lobby. Quick Match fills one four-person block table at a time and deals automatically. Each turn lasts five minutes. Choose Leave queue before the deal to cancel.
+
+Solo starts a draw game against one computer. For a private game, select the timer (one day by default), then 2 players, 3 players or 4 player block. Invite friends or Copy code and have them use Join copied. Once all seats are filled, choose Start match.
+
+Two and three seats use the [Puerto Rican draw rule](https://stmaryscdc.org/wp-content/uploads/2024/05/Dominoes-General-Rules-v1.pdf). Each player gets seven tiles. Draw takes tiles until one fits or the stock is empty. The highest dealt double opens, with the highest pip total as fallback. Four seats use all 28 tiles and double six opens. We retain the existing lock rules and first to six scoring. [Caribbean variants](https://www.pagat.com/domino/line/caribbean.html) differ by country.
 
 The server keeps seats when a window closes. Reopen with the same profile to resume, or rejoin with the saved room code. Only the last room is remembered on the device. The deadline continues while offline. Expiry closes the table without awarding a winner. The next round clock begins when the hand is dealt.
 

@@ -20,7 +20,7 @@ async function friendCode(id){
   }
   return user.friendCode;
 }
-const lobby={mode:'cutthroat',practice:false,status:'waiting'};
+const lobby={quick:{$ne:true},mode:'cutthroat',practice:false,status:'waiting'};
 async function list(me){
   const id=me.slice(5);
   const [code,links]=await Promise.all([friendCode(id),Friendship.find({members:me}).sort({updatedAt:-1}).lean()]);
@@ -29,7 +29,7 @@ async function list(me){
   const [people,rooms]=await Promise.all([
     User.find({_id:{$in:peers.map(p=>p.slice(5))}},'displayName friendCode').lean(),
     Game.find({...lobby,'players.userId':{$in:[me,...accepted]}})
-      .select('players.userId ownerUserId turnSeconds').sort({_id:-1}).lean()
+      .select('players.userId ownerUserId turnSeconds maxPlayers').sort({_id:-1}).lean()
   ]);
   const seated=(room,user)=>room.players.some(p=>p.userId===user);
   const entries=[];
@@ -40,11 +40,11 @@ async function list(me){
       status:link.accepted?'friend':link.sender===me?'sent':'request'};
     if(link.accepted){
       entry.shared=rooms.filter(r=>seated(r,me)&&seated(r,peer)).map(r=>String(r._id));
-      const invite=rooms.find(r=>String(r._id)===link.room && r.players.length<4 &&
+      const invite=rooms.find(r=>String(r._id)===link.room && r.players.length<r.maxPlayers &&
         seated(r,link.inviter) && !seated(r,link.inviter===me?peer:me));
       const room=(invite && link.inviter===peer?invite:null)||
-        rooms.find(r=>seated(r,peer) && r.players.length<4 && !seated(r,me));
-      if(room)Object.assign(entry,{room:String(room._id),seats:room.players.length,seconds:room.turnSeconds});
+        rooms.find(r=>seated(r,peer) && r.players.length<r.maxPlayers && !seated(r,me));
+      if(room)Object.assign(entry,{room:String(room._id),capacity:room.maxPlayers,seats:room.players.length,seconds:room.turnSeconds});
       if(invite && link.inviter===peer) entry.invited=true;
       if(invite && link.inviter===me) entry.sentRoom=link.room;
     }
@@ -76,8 +76,8 @@ router.post('/',async(req,res)=>{
     await Friendship.deleteOne({_id,accepted:action==='remove'});
   }else if(action==='invite'){
     if(!mongoose.isObjectIdOrHexString(room))return fail('Select a waiting room.');
-    const game=await Game.findOne({...lobby,_id:room,'players.userId':me},'players.userId');
-    if(!game||game.players.length>=4)return fail('Room full or no longer waiting.');
+    const game=await Game.findOne({...lobby,_id:room,'players.userId':me},'players.userId maxPlayers');
+    if(!game||game.players.length>=game.maxPlayers)return fail('Room full or no longer waiting.');
     if(game.players.some(p=>p.userId===other))return fail('Already in your group.');
     const update=await Friendship.updateOne({_id,accepted:true},{$set:{room,inviter:me}});
     if(!update.matchedCount)return fail('Only friends can receive invites.');

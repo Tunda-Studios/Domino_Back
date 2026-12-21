@@ -4,7 +4,7 @@ const Max_PIP = 6;
 const toTile = ([left,right]) => ({left,right});
 
 function fits(game, tile, end) {
-  if (!game.board.length) return !!game.lastRoundWinnerUserId || (tile.left === 6 && tile.right === 6);
+  if (!game.board.length) return !!game.lastRoundWinnerUserId || (tile.left === (game.openingLeft??6) && tile.right === (game.openingRight??6));
   const value = end === 'left' ? game.leftEnd : game.rightEnd;
   return tile.left === value || tile.right === value;
 }
@@ -49,9 +49,23 @@ module.exports = {
     game.leftEnd = game.rightEnd = null;
     game.phase = 'playing';
     game.roundNumber++;
-    game.currentTurnIndex = game.players.findIndex(p => game.lastRoundWinnerUserId
-      ? p.userId === game.lastRoundWinnerUserId
-      : p.hand.some(t => t.left === 6 && t.right === 6));
+    // The highest dealt double opens. Without doubles, use pip total then high end.
+    game.openingLeft=game.openingRight=undefined;
+    if(game.lastRoundWinnerUserId){
+      game.currentTurnIndex=game.players.findIndex(p=>p.userId===game.lastRoundWinnerUserId);
+    }else{
+      let best=-1;
+      game.players.forEach((p,i)=>{
+        for(const t of p.hand){
+          const rank=t.left===t.right?100+t.left:7*(t.left+t.right)+t.right;
+          if(rank<=best)continue;
+          best=rank;
+          game.currentTurnIndex=i;
+          game.openingLeft=t.left;
+          game.openingRight=t.right;
+        }
+      });
+    }
     if (game.currentTurnIndex < 0) throw new Error('No starting player');
     game.status = 'in_progress';
 
@@ -74,6 +88,7 @@ module.exports = {
 
     // PASS / blocked (no tile)
     if (tile === null) {
+      if(game.boneyard.length) throw Error('Draw before passing');
       if (pick(game,currentPlayer)) throw new Error('Cannot pass with a playable tile');
       game.currentTurnIndex =
         (game.currentTurnIndex + 1) % game.players.length;
@@ -123,7 +138,7 @@ module.exports = {
     // Case 2: check for lock (no one can play)
     const anyPlayable = game.players.some(p => pick(game,p));
 
-    if (!anyPlayable) {
+    if (!anyPlayable && !game.boneyard.length) {
       // LOCK: find lowest pip total
       let lowestSum = Infinity;
       let lowestPlayer = null;

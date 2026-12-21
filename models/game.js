@@ -43,6 +43,9 @@ const GameSchema = new mongoose.Schema({
       side: {type: String, enum: ['left', 'right']}
     }
     ],
+    quick:{type:Boolean,default:false},
+    queueKey:{type:String,unique:true,sparse:true},
+    openingLeft:Number,openingRight:Number,
     turnSeconds:{type:Number,default:86400},
     turnDeadline:Date,
     practice: {type:Boolean, default:false},
@@ -78,6 +81,7 @@ const GameSchema = new mongoose.Schema({
         },
         side: {type: String, enum: ['left', 'right']},
         turnIndex: Number,
+        drawn: Number,
         openLeft: Number, openRight: Number,
         roundNumber: Number,
         createdAt: { type: Date, default: Date.now }

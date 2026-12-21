@@ -6,10 +6,10 @@ function recap(game,userId){
   const start=game.players[viewer]?.seenMoves||0;
   if(viewer<0 || start>=game.moves.length || game.practice || game.mode!=='cutthroat')return null;
   const moves=game.moves.slice(start).map((move,i)=>{
-    const skip=move.tile?.left==null;
+    const skip=!move.drawn && move.tile?.left==null;
     return {number:start+i+1,round:move.roundNumber,actor:game.players[move.turnIndex].displayName,
-      mine:viewer===move.turnIndex,skip,
-      tile:skip?null:[move.tile.left,move.tile.right],side:move.side,
+      mine:viewer===move.turnIndex,skip,drawn:move.drawn,
+      tile:skip||move.drawn?null:[move.tile.left,move.tile.right],side:move.side,
       ends:skip && move.openLeft!=null?[move.openLeft,move.openRight]:undefined};
   });
   return {gameId:String(game._id),through:game.moves.length,moves,

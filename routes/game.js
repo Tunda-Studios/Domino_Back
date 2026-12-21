@@ -46,6 +46,8 @@ async function view(game,userId) {
   }
   state.viewerIndex=state.players.findIndex(p=>p.userId===userId);
   if (state.turnDeadline && state.turnDeadline<=new Date()) state.status='expired';
+  state.stockCount=state.boneyard.length;
+  delete state.queueKey;
   delete state.boneyard;
   {
     for (const p of state.players) {
@@ -67,8 +69,21 @@ async function view(game,userId) {
   return state;
 }
 
+router.post('/quick',async(req,res)=>{
+  const game=await gameService.quickMatch(req.userId,req.profile?.displayName||req.body?.displayName||'Guest');
+  gameEvents.emit('update',game);
+  res.json(await view(game,req.userId));
+});
+router.post('/games/:id/cancel-quick',async(req,res)=>{
+  try{
+    const room=await gameService.quickMatch(req.userId,null,req.params.id);
+    if(room)gameEvents.emit('update',room);
+    res.sendStatus(204);
+  }catch{res.status(409).json({error:'Refresh room'});}
+});
+
 router.post('/practice', async (req,res) => {
-  const game = await gameService.practice(req.userId,req.profile?.displayName);
+  const game = await gameService.practice(req.userId,req.profile?.displayName,req.body?.maxPlayers??4);
   res.json(await view(game,req.userId));
 });
 

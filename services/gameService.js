@@ -3,7 +3,7 @@ const {catalog,prior}=require('./catalog');
 const Game = require('../models/game');
 
 async function createGame({ mode, ownerUserId, ownerName, maxPlayers, turnSeconds=86400 }) {
-  if (mode==='cutthroat' && maxPlayers!==4) throw Error('Four seats required');
+  if (mode==='cutthroat' && ![2,3,4].includes(maxPlayers)) throw Error('Choose two to four seats');
   if (![300,3600,86400].includes(turnSeconds)) throw Error('Invalid turn duration');
   const game = new Game({
     turnSeconds,
@@ -20,7 +20,7 @@ async function createGame({ mode, ownerUserId, ownerName, maxPlayers, turnSecond
 async function joinGame({ gameId, userId, displayName }) {
   // Adding the seat and checking capacity must be one write.
   const joined = await Game.findOneAndUpdate({
-    _id:gameId,status:'waiting','players.userId':{$ne:userId},
+    _id:gameId,quick:{$ne:true},status:'waiting','players.userId':{$ne:userId},
     $expr:{$lt:[{$size:'$players'},'$maxPlayers']}
   },{$push:{players:{userId,displayName}},$inc:{__v:1}},{new:true,runValidators:true});
   if (joined) return joined;
@@ -36,7 +36,7 @@ async function startGame(gameId, userId) {
   if (!game) throw new Error("Game not found");
 
   if (game.ownerUserId !== userId || game.status !== 'waiting') throw new Error('Only the owner can start a waiting game');
-  if (game.mode === 'cutthroat' && game.players.length !== 4) throw new Error('Four players required');
+  if (game.mode === 'cutthroat' && (game.quick || game.players.length !== game.maxPlayers)) throw new Error('Every seat must be filled');
   const rules = getRules(game.mode);
   rules.initMatch(game);
   rules.initRound(game);
@@ -46,11 +46,12 @@ async function startGame(gameId, userId) {
   return game;
 }
 
-async function practice(userId,name='You') {
+async function practice(userId,name='You',maxPlayers=4) {
+  if(![2,3,4].includes(maxPlayers))throw Error('Invalid practice size');
   const config=await catalog();
   const game = new Game({
-    mode:'cutthroat', practice:true, ownerUserId:userId,
-    players:[name,...config.bots].map((displayName,i) => ({
+    mode:'cutthroat', practice:true, maxPlayers, ownerUserId:userId,
+    players:[name,...config.bots.slice(0,maxPlayers-1)].map((displayName,i) => ({
       userId:i ? 'bot-'+i : userId, displayName
     }))
   });
@@ -82,7 +83,7 @@ async function playMove({ gameId, userId, tile, end, action, revision }) {
       resetClock(game);
       return game.save();
     }
-    if (action && !['play','pass'].includes(action)) throw Error('Invalid live action');
+    if (action && !['play','pass','draw'].includes(action)) throw Error('Invalid live action');
     if (action==='pass' && tile!=null) throw Error('Unexpected tile');
     if (action==='pass') tile=null;
   }
@@ -98,12 +99,30 @@ async function playMove({ gameId, userId, tile, end, action, revision }) {
       if (!turnIndex) throw new Error('Your turn');
       const bot = game.players[turnIndex];
       userId = bot.userId;
+      if(game.boneyard.length && !rules.pick(game,bot))action='draw';
       ({tile,end} = rules.pick(game,bot) || {tile:null});
     }
   }
+  if(action==='draw'){
+    const p=game.players[turnIndex];
+    if(game.mode!=='cutthroat'||game.phase!=='playing'||p.userId!==userId||
+       !game.boneyard.length||rules.pick(game,p))throw Error('Cannot draw now');
+    let drawn=0;
+    do{
+      const {left,right}=game.boneyard.pop();
+      p.hand.push({left,right});
+      drawn++;
+    }while(game.boneyard.length && !rules.pick(game,p));
+    game.moves.push({userId,turnIndex,roundNumber:game.roundNumber,drawn});
+    game.lastMoveAt=new Date();
+    // Drawing keeps the original turn and deadline until a tile is played.
+    if(rules.pick(game,p))return game.save();
+    tile=null;
+  }
   rules.handleMove(game, { userId, tile, end });
   game.moves.push({userId, turnIndex, roundNumber:game.roundNumber,
-    tile:tile ? {left:tile[0],right:tile[1]} : null, side:tile ? end : undefined});
+    tile:tile ? {left:tile[0],right:tile[1]} : null,
+    ...(!tile?{openLeft:game.leftEnd,openRight:game.rightEnd}:{}), side:tile ? end : undefined});
   game.lastMoveAt = new Date();
 
   const roundCheck = rules.checkRoundOver(game);
@@ -132,7 +151,7 @@ async function playMove({ gameId, userId, tile, end, action, revision }) {
   }
 
   // A blocked hand was already settled above. Stop at the first legal turn.
-  if(!game.practice && game.mode==='cutthroat' && game.phase==='playing'){
+  if(!game.practice && game.mode==='cutthroat' && !game.boneyard.length && game.phase==='playing'){
     for(let i=0;i<game.players.length;i++){
       const turnIndex=game.currentTurnIndex;
       const player=game.players[turnIndex];
@@ -147,6 +166,41 @@ async function playMove({ gameId, userId, tile, end, action, revision }) {
   return game;
 }
 
-module.exports = {
+// One waiting document, guarded by a unique sparse index and revision checks.
+// The fourth seat and first deal are committed together.
+async function quickMatch(userId,displayName,leaveId){
+  await Game.init();
+  for(let attempt=0;attempt<12;attempt++){
+    const room=await Game.findOne({queueKey:'cutthroat-4'});
+    try{
+      if(leaveId){
+        if(!room || room.id!==leaveId || !room.players.some(p=>p.userId===userId))throw Error('Queue changed');
+        if(room.players.length===1){
+          const result=await Game.deleteOne({_id:room._id,__v:room.__v,queueKey:'cutthroat-4'});
+          if(!result.deletedCount)continue;
+          return null;
+        }
+        room.players=room.players.filter(p=>p.userId!==userId);
+        room.ownerUserId=room.players[0].userId;
+        return await room.save();
+      }
+      if(!room)return await Game.create({mode:'cutthroat',quick:true,queueKey:'cutthroat-4',
+        ownerUserId:userId,turnSeconds:300,players:[{userId,displayName}]});
+      if(room.players.some(p=>p.userId===userId))return room;
+      room.players.push({userId,displayName});
+      if(room.players.length===4){
+        room.queueKey=undefined;
+        const rules=getRules(room.mode);
+        rules.initMatch(room);
+        rules.initRound(room);
+        resetClock(room);
+      }
+      return await room.save();
+    }catch(e){if(e.code!==11000 && e.name!=='VersionError' && e.name!=='DocumentNotFoundError')throw e;}
+  }
+  throw Error('Queue busy. Retry.');
+}
+
+module.exports = { quickMatch,
   createGame, joinGame, startGame, playMove, practice
 };
