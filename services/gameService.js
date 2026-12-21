@@ -131,6 +131,17 @@ async function playMove({ gameId, userId, tile, end, action, revision }) {
     }
   }
 
+  // A blocked hand was already settled above. Stop at the first legal turn.
+  if(!game.practice && game.mode==='cutthroat' && game.phase==='playing'){
+    for(let i=0;i<game.players.length;i++){
+      const turnIndex=game.currentTurnIndex;
+      const player=game.players[turnIndex];
+      if(rules.pick(game,player)) break;
+      rules.handleMove(game,{userId:player.userId,tile:null});
+      game.moves.push({userId:player.userId,turnIndex,roundNumber:game.roundNumber,
+        tile:null,openLeft:game.leftEnd,openRight:game.rightEnd});
+    }
+  }
   resetClock(game);
   await game.save();
   return game;

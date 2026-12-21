@@ -25,6 +25,7 @@ router.use((req,res,next) => {
 });
 
 router.use(require('../services/storeBilling').identity);
+router.use('/friends',require('./friends'));
 router.use('/finishers',require('./finishers'));
 
 // Local guest IDs are bearer credentials. Never publish another player's ID.
@@ -34,6 +35,7 @@ function seatId(game,id) {
 }
 async function view(game,userId) {
   const state = game.toObject();
+  state.recap=require('../services/recap').recap(game,userId);
   if(!game.practice && game.mode==='cutthroat'){
     const styles=await require('./finishers').styles(game.players.map(p=>p.userId));
     for(const p of state.players){
@@ -47,6 +49,7 @@ async function view(game,userId) {
   delete state.boneyard;
   {
     for (const p of state.players) {
+      delete p.seenMoves;
       p.count = p.hand.length;
       if (p.userId !== userId) delete p.hand;
     }
@@ -194,6 +197,16 @@ router.get('/games-inbox', async (req, res) => {
   } catch (e) {
     res.status(400).json({ error: e.message });
   }
+});
+
+// Acknowledging a snapshot must not change the turn, game revision or inbox order.
+router.post('/games/:id/seen',async(req,res)=>{
+  const through=req.body?.through;
+  if(!Number.isSafeInteger(through)||through<1) return res.sendStatus(400);
+  const result=await Game.updateOne({_id:req.params.id,practice:false,mode:'cutthroat',
+    'players.userId':req.userId,$expr:{$gte:[{$size:'$moves'},through]}},
+    {$max:{'players.$.seenMoves':through}},{timestamps:false});
+  res.sendStatus(result.matchedCount?204:404);
 });
 
 router.get('/games/:id/history', async (req, res) => {

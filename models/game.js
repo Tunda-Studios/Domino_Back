@@ -9,6 +9,7 @@ const PlayerSchema = new mongoose.Schema({
   
   }], 
 
+  seenMoves: {type:Number,default:0},
   earnedCoins: Number,
   wins: { type: Number, default: 0 },      // how many rounds this player has won
   points: { type: Number, default: 0 },    // for 150 or points modes later
@@ -77,6 +78,7 @@ const GameSchema = new mongoose.Schema({
         },
         side: {type: String, enum: ['left', 'right']},
         turnIndex: Number,
+        openLeft: Number, openRight: Number,
         roundNumber: Number,
         createdAt: { type: Date, default: Date.now }
       }

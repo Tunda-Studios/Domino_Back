@@ -44,7 +44,7 @@ async function issue(user,res){
   const player=profile(user);
   const last=await Game.findOne({'players.userId':player.id,mode:'cutthroat',status:{$in:['waiting','in_progress']},
     $or:[{turnDeadline:null},{turnDeadline:{$gt:new Date()}}]}).sort({updatedAt:-1}).select('_id');
-  res.set('Cache-Control','no-store').json({token,player,gameId:last?.id});
+  res.set('Cache-Control','no-store').json({token,player,gameId:last?.id,recaps:await require('../services/recap').unread(player.id)});
 }
 const mail=require('../services/accountMail');
 const bcrypt=require('bcryptjs');

@@ -12,7 +12,7 @@ async function ready() {
 }
 
 async function launch() {
-  const exe = path.resolve(__dirname,'../../PlayDominoBacks/Domino.exe');
+  const exe = path.resolve(__dirname,'../../PlayDominoFriends/Domino.exe');
   if (!existsSync(exe)) throw new Error('Connected Windows build is missing.');
   if (!await ready()) {
     console.log('Waiting for Domino and MongoDB...');

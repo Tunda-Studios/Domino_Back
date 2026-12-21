@@ -114,6 +114,46 @@ async function run(){
   assert.equal(catalog.themePrices[5],12);
   await api('finishers',{action:'buy',id:1},400);
   const Game=require('./models/game');
+  // Controlled hands make two consecutive forced skips deterministic.
+  const table='games/'+room._id;
+  const peer=i=>({Authorization:'','x-user-id':'recap-'+i});
+  for(let i=1;i<4;i++)await api(table+'/join',{displayName:'Seat '+i},200,peer(i));
+  await api(table+'/start',{});
+  const fixture=await Game.findById(room._id);
+  const hands=[[[2,4],[0,0]],[[1,1],[3,5]],[[2,6],[1,3]],[[6,6],[4,6],[5,5]]];
+  hands.forEach((tiles,i)=>fixture.players[i].hand=tiles.map(([left,right])=>({left,right})));
+  fixture.currentTurnIndex=3;
+  await fixture.save();
+  await api('auth/logout',{},204);
+  token=null;
+  const play=(i,tile,end,revision)=>api(table+'/move',{tile,end,revision,action:'play'},200,peer(i));
+  const open=await play(3,[6,6],'left',fixture.__v);
+  assert.equal(open.currentTurnIndex,2);
+  const next=await play(2,[2,6],'left',open.__v);
+  const final=await play(3,[4,6],'right',next.__v);
+  assert.equal(final.currentTurnIndex,0);
+  const back=await api('auth/login',credentials);
+  token=back.token;
+  const [recap]=back.recaps;
+  assert.equal(recap.myTurn,true);
+  assert.deepEqual(recap.moves.map(m=>m.tile),[[6,6],null,null,[2,6],[4,6]]);
+  assert(recap.moves[1].mine && recap.moves[1].skip);
+  assert.deepEqual(recap.moves[1].ends,[6,6]);
+  assert(!JSON.stringify(recap).includes('userId'));
+  await api(table+'/seen',{through:6},404);
+  await api(table+'/seen',{through:5},404,peer(8));
+  await api(table+'/seen',{through:3},204);
+  await api(table+'/seen',{through:2},204);
+  const partial=await api(table);
+  assert.equal(partial.__v,final.__v);
+  assert.equal(partial.recap.moves.length,2);
+  await api(table+'/seen',{through:5},204);
+  await api('auth/logout',{},204);
+  token=null;
+  const again=await api('auth/login',credentials);
+  token=again.token;
+  assert.deepEqual(again.recaps,[]);
+  console.log('PASS logout, two forced skips, all five actions on login, legal turn preserved, acknowledgement persisted');
   const g=await Game.findById(game._id);
   g.players[0].hand=[{left:6,right:6}];g.currentTurnIndex=0;
   await g.save();
@@ -138,9 +178,59 @@ async function run(){
   assert.equal((await claim()).daily.index,0);
   await api('finishers',{action:'daily'},401,{'authorization':'','x-user-id':'guest-test'});
   console.log('PASS daily claims, concurrent requests, UTC rollover, missed day, weekly reset and guest rejection');
+  const User=require('./models/user');
+  const players=[token];
+  const call=(i,path,body,status=200)=>api(path,body,status,{Authorization:'Bearer '+players[i]});
+  const social=(i,body,status)=>call(i,'friends',body,status);
+  for(let i=1;i<=3;i++){
+    const account={email:'friend'+i+'@example.com',password:crypto.randomUUID(),displayName:'Friend '+i};
+    await User.create({...account,username:crypto.randomUUID(),isVerified:true});
+    players.push((await api('auth/login',account)).token);
+  }
+  await api('friends',null,401,{Authorization:'','x-user-id':'guest'});
+  const codes=await Promise.all(players.map(async(_,i)=>(await social(i)).code));
+  const group=await call(0,'games',{mode:'cutthroat',turnSeconds:3600});
+  const groupPath='games/'+group._id;
+  const invite={action:'invite',room:group._id};
+  await social(0,{action:'request',code:codes[0]},409);
+  await social(0,{...invite,code:codes[1]},409);
+  for(let i=1;i<=3;i++){
+    await social(0,{action:'request',code:codes[i]});
+    await social(0,{action:'accept',code:codes[i]},409);
+    const pending=await social(i);
+    assert.equal(pending.entries[0].status,'request');
+    assert(!pending.entries[0].room);
+    const accepted=await social(i,{action:'accept',code:codes[0]});
+    assert.equal(accepted.entries[0].room,group._id);
+    assert(!JSON.stringify(accepted).includes('@'));
+    if(i!==1){
+      await social(0,{...invite,code:codes[i]});
+      const entry=(await social(i)).entries[0];
+      assert(entry.invited && entry.room===group._id && entry.seconds===3600);
+      if(i===2){
+        await social(i,{action:'decline',code:codes[0],room:group._id});
+        assert(!(await social(i)).entries[0].invited);
+        await social(0,{...invite,code:codes[i]});
+      }
+    }
+    await call(i,groupPath+'/join',{});
+    const joined=await social(i);
+    assert.equal(joined.group,group._id);
+    assert(joined.entries[0].shared.includes(group._id));
+  }
+  assert(!(await social(1)).entries[0].room);
+  await social(0,{...invite,code:codes[1]},409);
+  const begun=await call(0,groupPath+'/start',{});
+  assert.equal(begun.players.length,4);
+  assert.equal(begun.players.filter(p=>p.hand).length,1);
+  await social(0,{...invite,code:codes[3]},409);
+  await social(1,{action:'remove',code:codes[0]});
+  assert.equal((await social(1)).entries.length,0);
+  assert.equal((await social(0)).entries.length,2);
+  console.log('PASS four signed-in players, mutual requests, direct join, invite, decline, full room, start and removal');
   console.log('PASS database pricing, stock, reward history, waiting room, ownership and duplicate purchase');
 }
 run().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{
-  if(db.connection.name===database && db.connection.readyState===1)await Promise.all(['users','loginsessions','games','finisherinventories','domino_settings'].map(name=>db.connection.collection(name).deleteMany({})));
+  if(db.connection.name===database && db.connection.readyState===1)await Promise.all(['friendships','users','loginsessions','games','finisherinventories','domino_settings'].map(name=>db.connection.collection(name).deleteMany({})));
   process.exit(process.exitCode||0);
 });

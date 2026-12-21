@@ -3,3 +3,5 @@
 - `routes/game.js` contains `view`, practice, room creation, join, start, move, history and inbox handlers under `/api`.
 - `routes/finishers.js` contains inventory, earnings, purchases, equipment and receipt redemption.
 - Check for `routes/auth.js` in the current checkout before editing account endpoints.
+- `POST /api/games/:id/seen` advances the requesting seat read position without changing game revision.
+- `routes/friends.js` handles friend codes, mutual requests, waiting groups and invitations at `/api/friends`.

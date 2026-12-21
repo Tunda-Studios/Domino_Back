@@ -21,6 +21,7 @@ const ProviderSchema = new mongoose.Schema({
 
 const userSchema = new mongoose.Schema(
   {
+    friendCode: {type:String,unique:true,sparse:true},
     // Optional public ID (besides Mongo _id)
     id: {
       type: String,
