@@ -45,7 +45,8 @@ async function view(game,userId) {
     }
   }
   state.viewerIndex=state.players.findIndex(p=>p.userId===userId);
-  if (state.turnDeadline && state.turnDeadline<=new Date()) state.status='expired';
+  state.serverNow=Date.now();
+  if (state.turnDeadline && state.turnDeadline<=new Date(state.serverNow)) state.status='expired';
   state.stockCount=state.boneyard.length;
   delete state.queueKey;
   delete state.boneyard;
@@ -70,7 +71,7 @@ async function view(game,userId) {
 }
 
 router.post('/quick',async(req,res)=>{
-  const game=await gameService.quickMatch(req.userId,req.profile?.displayName||req.body?.displayName||'Guest');
+  const game=await gameService.quickMatch(req.userId,req.profile?.displayName||req.body?.displayName||'Guest',null,req.body?.turnSeconds===60?60:300);
   gameEvents.emit('update',game);
   res.json(await view(game,req.userId));
 });

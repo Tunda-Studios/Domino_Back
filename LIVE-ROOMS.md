@@ -2,7 +2,7 @@
 
 Run PlayDomino.cmd for the usual profile. Run PlayFour.cmd for four local windows with separate saved profiles. Keep one window per profile. The launchers start the local Node backend on loopback port 3022 and require the MongoDB connection in .env.
 
-From Home open Lobby. Quick Match fills one four-person block table at a time and deals automatically. Each turn lasts five minutes. Choose Leave queue before the deal to cancel.
+From Home open Lobby. Quick Match fills one four-person block table at a time and deals automatically. Standard turns last five minutes. Blitz has its own four-player queue with 60 seconds per turn. Private hosts can cycle the timer to Blitz. Drawing keeps the current deadline. Expiry closes the table. Choose Leave queue before the deal to cancel.
 
 Solo starts a draw game against one computer. For a private game, select the timer (one day by default), then 2 players, 3 players or 4 player block. Invite friends or Copy code and have them use Join copied. Once all seats are filled, choose Start match.
 

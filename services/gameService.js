@@ -4,7 +4,7 @@ const Game = require('../models/game');
 
 async function createGame({ mode, ownerUserId, ownerName, maxPlayers, turnSeconds=86400 }) {
   if (mode==='cutthroat' && ![2,3,4].includes(maxPlayers)) throw Error('Choose two to four seats');
-  if (![300,3600,86400].includes(turnSeconds)) throw Error('Invalid turn duration');
+  if (![60,300,3600,86400].includes(turnSeconds)) throw Error('Invalid turn duration');
   const game = new Game({
     turnSeconds,
     mode,
@@ -166,17 +166,18 @@ async function playMove({ gameId, userId, tile, end, action, revision }) {
   return game;
 }
 
-// One waiting document, guarded by a unique sparse index and revision checks.
+// One waiting document per clock, guarded by a unique sparse index and revision checks.
 // The fourth seat and first deal are committed together.
-async function quickMatch(userId,displayName,leaveId){
+async function quickMatch(userId,displayName,leaveId,turnSeconds=300){
+  const queueKey=turnSeconds===60?"cutthroat-4-blitz":"cutthroat-4";
   await Game.init();
   for(let attempt=0;attempt<12;attempt++){
-    const room=await Game.findOne({queueKey:'cutthroat-4'});
+    const room=await Game.findOne(leaveId?{_id:leaveId,quick:true,status:'waiting'}:{queueKey});
     try{
       if(leaveId){
         if(!room || room.id!==leaveId || !room.players.some(p=>p.userId===userId))throw Error('Queue changed');
         if(room.players.length===1){
-          const result=await Game.deleteOne({_id:room._id,__v:room.__v,queueKey:'cutthroat-4'});
+          const result=await Game.deleteOne({_id:room._id,__v:room.__v,queueKey:room.queueKey});
           if(!result.deletedCount)continue;
           return null;
         }
@@ -184,8 +185,8 @@ async function quickMatch(userId,displayName,leaveId){
         room.ownerUserId=room.players[0].userId;
         return await room.save();
       }
-      if(!room)return await Game.create({mode:'cutthroat',quick:true,queueKey:'cutthroat-4',
-        ownerUserId:userId,turnSeconds:300,players:[{userId,displayName}]});
+      if(!room)return await Game.create({mode:'cutthroat',quick:true,queueKey,
+        ownerUserId:userId,turnSeconds,players:[{userId,displayName}]});
       if(room.players.some(p=>p.userId===userId))return room;
       room.players.push({userId,displayName});
       if(room.players.length===4){
