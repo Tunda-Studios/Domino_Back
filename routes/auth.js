@@ -50,20 +50,20 @@ const mail=require('../services/accountMail');
 const bcrypt=require('bcryptjs');
 const validator=require('validator');
 const validToken=t=>typeof t==='string' && /^[a-f0-9]{64}$/.test(t);
-const invalid='This link is invalid or expired. Request another link in Domino.';
+const invalid='This link is invalid or expired. Request another link in Dominos Cut-Throat.';
 function page(res,status,title,message,token){
   const form=token?`<form method="post" action="/api/auth/reset-password/${token}">
     <label>New password<input type="password" name="password" minlength="12" autocomplete="new-password" required></label>
     <label>Confirm password<input type="password" name="confirmPassword" minlength="12" autocomplete="new-password" required></label>
     <button>Reset password</button></form>`:'';
   return res.status(status).type('html').send(`<!doctype html><html lang="en"><meta charset="utf-8">
-    <meta name="viewport" content="width=device-width,initial-scale=1"><title>Domino | ${title}</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1"><title>Dominos Cut-Throat | ${title}</title>
     <style>body{background:#082429;color:#f9f4e8;font:18px/1.5 system-ui;margin:8vh auto;width:min(90%,440px)}
     main{background:#103b3d;padding:8%;border:1px solid #ffce6f;border-radius:18px}
-    strong{color:#ffce6f;letter-spacing:.25em}h1{font-size:1.6em}
+    strong{color:#ffce6f;letter-spacing:.04em}h1{font-size:1.6em}
     input,button{box-sizing:border-box;padding:14px;width:100%;margin:6px 0 20px;font:inherit;border:0;border-radius:9px}
     button{background:#ffce6f;color:#082429;font-weight:bold;cursor:pointer}</style>
-    <main><strong>DOMINO</strong><h1>${title}</h1><p>${message}</p>${form}</main></html>`);
+    <main><strong>Dominos Cut-Throat</strong><h1>${title}</h1><p>${message}</p>${form}</main></html>`);
 }
 router.use((req,res,next)=>{
   res.set({'Cache-Control':'no-store','Referrer-Policy':'no-referrer',
@@ -86,7 +86,7 @@ router.post(['/forgot-password','/resend-verification'],limit,async(req,res)=>{
   const user=await User.findOne({email:address});
   if(user && (reset||!user.isVerified)){
     // Keep the HTTP response independent of provider latency and account existence.
-    sendLink(user,reset).catch(()=>console.error('Domino email delivery failed'));
+    sendLink(user,reset).catch(()=>console.error('Dominos Cut-Throat email delivery failed'));
   }
   res.json({message:reset?'If registered, check your email for a password reset link.':
     'If verification is pending, check your email for a new link.'});
@@ -96,7 +96,7 @@ router.get(['/verify-email','/verify-email/:token'],async(req,res)=>{
   const user=validToken(token) && await User.findOneAndUpdate({isVerified:false,
     verificationToken:digest(token),verificationTokenExpire:{$gt:new Date()}},
     {$set:{isVerified:true},$unset:{verificationToken:1,verificationTokenExpire:1}});
-  return user?page(res,200,'Email verified','Return to Domino and sign in.'):page(res,400,'Verification failed',invalid);
+  return user?page(res,200,'Email verified','Return to Dominos Cut-Throat and sign in.'):page(res,400,'Verification failed',invalid);
 });
 router.get('/reset-password/:token',async(req,res)=>{
   const token=req.params.token;
@@ -117,7 +117,7 @@ router.post(['/reset-password','/reset-password/:token'],limit,require('express'
     {$set:{password:hash},$inc:{sessionVersion:1},$unset:{passwordResetToken:1,passwordResetExpires:1}});
   if(!user)return reply(400,invalid);
   await Session.deleteMany({user:user._id});
-  return reply(200,'Return to Domino and sign in with your new password.');
+  return reply(200,'Return to Dominos Cut-Throat and sign in with your new password.');
 });
 
 router.post(['/register','/login'],limit,async(req,res)=>{

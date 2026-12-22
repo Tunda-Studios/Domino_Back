@@ -87,6 +87,7 @@ const GameSchema = new mongoose.Schema({
         createdAt: { type: Date, default: Date.now }
       }
     ],
+    chat: {type:[{seat:Number,name:String,text:String}],select:false,default:undefined},
     // for inbox ordering / metadata
     lastMoveAt: { type: Date, default: Date.now },
 

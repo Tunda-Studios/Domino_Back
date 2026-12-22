@@ -25,6 +25,7 @@ router.use((req,res,next) => {
 });
 
 router.use(require('../services/storeBilling').identity);
+router.use('/games/:id/chat',require('./chat'));
 router.use('/friends',require('./friends'));
 router.use('/finishers',require('./finishers'));
 

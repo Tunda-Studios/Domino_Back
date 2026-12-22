@@ -15,7 +15,7 @@ async function launch() {
   const exe = path.resolve(__dirname,'../../PlayDominoBlitz/Domino.exe');
   if (!existsSync(exe)) throw new Error('Connected Windows build is missing.');
   if (!await ready()) {
-    console.log('Waiting for Domino and MongoDB...');
+    console.log('Waiting for Dominos Cut-Throat and MongoDB...');
     const server = spawn(process.execPath,['server.js'],{
       env:{...process.env,PORT:String(PORT),HOST:'127.0.0.1'},cwd:__dirname, windowsHide:true, detached:true, stdio:'ignore'
     });
@@ -23,7 +23,7 @@ async function launch() {
     for (let i=0; i<60 && !await ready(); i++) await wait(1000);
     if (!await ready()) throw new Error('Backend unavailable. Check npm start and the MongoDB connection.');
   }
-  console.log('Database connected. Starting Domino.');
+  console.log('Database connected. Starting Dominos Cut-Throat.');
   const four=process.argv.includes('--four');
   for(let seat=1;seat<=(four?4:1);seat++){
     const profile=four?['-dominoProfile','local-seat-'+seat]:[];
