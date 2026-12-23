@@ -69,6 +69,29 @@
       "enabled": true,
       "price": 60,
       "currency": "Rubies"
+    },
+    {
+      "name": "Super Slam",
+      "enabled": true,
+      "price": 0,
+      "currency": "free"
+    },
+    {
+      "name": "Raise the Roof",
+      "enabled": true,
+      "price": 0,
+      "currency": "free"
+    }
+  ],
+  "wardrobe": {
+    "currency": "Coins",
+    "prices": [10, 15, 15, 10]
+  },
+  "rubyPacks": [
+    {
+      "id": "domino_rubies_60",
+      "amount": 60,
+      "enabled": true
     }
   ]
 }

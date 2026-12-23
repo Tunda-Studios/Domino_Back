@@ -37,19 +37,19 @@ function checkGoogle(data,account) {
       data.obfuscatedExternalAccountId!==account || (live ? data.purchaseType!=null : data.purchaseType!==0))
     throw new Error('Invalid Google purchase');
 }
-function checkApple(data,account) {
-  if (!data.transactionId || data.type!=='Consumable' || data.productId!==pack.id ||
+function checkApple(data,account,targetPack=pack) {
+  if (!data.transactionId || data.type!=='Consumable' || data.productId!==targetPack.id ||
       data.bundleId!==env.APPLE_BUNDLE_ID || data.revocationDate!=null || data.quantity!==1 ||
       data.appAccountToken?.toLowerCase()!==account || data.environment!==(live?Environment.PRODUCTION:Environment.SANDBOX))
     throw new Error('Invalid Apple transaction');
 }
 
-async function verify(store,proof,account) {
-  if (!configured(store) || !account || typeof proof!=='string' || !proof.length || proof.length>32000)
+async function verify(store,proof,account,targetPack=pack) {
+  if (!configured(store) || !account || !targetPack?.id || typeof proof!=='string' || !proof.length || proof.length>32000)
     throw new Error('Invalid request');
   if (store==='google') {
     const client=await google.getClient();
-    const segments=[env.GOOGLE_PLAY_PACKAGE,'purchases','products',pack.id,'tokens',proof].map(encodeURIComponent);
+    const segments=[env.GOOGLE_PLAY_PACKAGE,'purchases','products',targetPack.id,'tokens',proof].map(encodeURIComponent);
     const {data}=await client.request({
       url:'https://androidpublisher.googleapis.com/androidpublisher/v3/applications/'+segments.join('/'),
       timeout:10000
@@ -63,7 +63,7 @@ async function verify(store,proof,account) {
       env.APPLE_BUNDLE_ID,live?Number(env.APPLE_APP_ID):undefined);
   }
   const data=await apple.verifyAndDecodeTransaction(proof);
-  checkApple(data,account);
+  checkApple(data,account,targetPack);
   return hash('apple:'+data.transactionId);
 }
 

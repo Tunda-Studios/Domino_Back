@@ -17,6 +17,8 @@ Run the Express service with `npm start` from the repository root. Read `config.
 
 For rule changes, verify legal and illegal moves, passes, repeated submissions, deadlines, and reconnects. Keep live rooms free of practice bots. For wallet changes, verify server pricing, ownership and duplicate requests.
 
+Any finisher that shows skin, hands, or a winning character in Unity must use the winner's saved custom character look and skin tone rather than a random or hardcoded skin tone; keep `players[].character` exposed in room views.
+
 ## Deployment
 
 Keep the five entry files and `.agents/` tracked on main. For a source bundle, run `git archive --format=zip --output=../Domino_Back-deploy.zip HEAD`. Deploy the resulting archive or a verified build artifact. A full Git checkout contains the agent files. Keep the deployment exclusions synchronized when adding an entry point.

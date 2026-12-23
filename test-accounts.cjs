@@ -214,7 +214,35 @@ async function run(){
   assert.deepEqual((await api(table)).players[0].character,outfit);
   await api('finishers',dress([],0));
   assert.equal((await api('finishers',dress(outfit,0))).coins,dressed.coins);
-  console.log('PASS saved character, room outfit, ownership, server price, guest and duplicate purchase checks');
+  // Verify DB-driven bonus finisher pricing, wardrobe pricing, rubyPacks, legacy backfill and WalletTransaction ledger.
+  await config.updateOne({_id:'shop'},{$set:{'effects.3.price':5,'effects.3.currency':'Coins','wardrobe.prices':[12,18,18,12],
+    rubyPacks:[{id:'domino_rubies_60',amount:60,enabled:true},{id:'domino_rubies_150',amount:150,enabled:true}]}});
+  const dbShop=await api('finishers?packs=5');
+  assert.equal(dbShop.catalog.effects[3].price,5);
+  assert.deepEqual(dbShop.clothingPrices,[12,18,18,12]);
+  assert.equal(dbShop.clothingCurrency,'Coins');
+  assert.equal(dbShop.pack.id,'domino_rubies_60');
+  assert.equal(dbShop.packs.length,2);
+  await api('finishers?packs=5',{action:'buy',id:3,quote:{price:0,currency:'free'}},409);
+  const boughtSlam=await api('finishers?packs=5',{action:'buy',id:3,quote:{price:5,currency:'Coins'}});
+  assert.equal(boughtSlam.coins,dressed.coins-5);
+  assert.equal(boughtSlam.equipped,3);
+  const ledger=await api('finishers/transactions');
+  assert(ledger.transactions.length>=6);
+  assert.equal(ledger.transactions[0].type,'buy_effect');
+  assert.equal(ledger.transactions[0].amount,-5);
+  assert.equal(ledger.transactions[0].itemName,'Super Slam');
+  assert.equal(ledger.transactions.filter(t=>t.type==='buy_clothing').length,1);
+  assert.equal(ledger.transactions.filter(t=>t.type==='buy_theme').length,1);
+  assert.equal(ledger.transactions.filter(t=>t.type==='daily_claim').length,4);
+  assert(!JSON.stringify(ledger).includes('receiptHash'));
+  // Legacy shop doc without effects[3..4], wardrobe, or rubyPacks should auto-backfill cleanly.
+  await config.updateOne({_id:'shop'},{$unset:{wardrobe:'',rubyPacks:''},$set:{effects:dbShop.catalog.effects.slice(0,3)}});
+  const backfilled=await api('finishers?packs=5');
+  assert.equal(backfilled.catalog.effects.length,5);
+  assert.deepEqual(backfilled.clothingPrices,[10,15,15,10]);
+  assert.equal(backfilled.packs[0].id,'domino_rubies_60');
+  console.log('PASS saved character, room outfit, DB shop/wardrobe/rubyPacks, backfill and WalletTransaction ledger');
   const User=require('./models/user');
   const players=[token];
   const call=(i,path,body,status=200)=>api(path,body,status,{Authorization:'Bearer '+players[i]});
@@ -289,6 +317,6 @@ async function run(){
   console.log('PASS database pricing, stock, reward history, waiting room, ownership and duplicate purchase');
 }
 run().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{
-  if(db.connection.name===database && db.connection.readyState===1)await Promise.all(['friendships','users','loginsessions','games','finisherinventories','domino_settings'].map(name=>db.connection.collection(name).deleteMany({})));
+  if(db.connection.name===database && db.connection.readyState===1)await Promise.all(['friendships','users','loginsessions','games','finisherinventories','wallettransactions','domino_settings'].map(name=>db.connection.collection(name).deleteMany({})));
   process.exit(process.exitCode||0);
 });
