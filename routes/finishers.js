@@ -1,5 +1,6 @@
 const router = require('express').Router();
 const mongoose = require('mongoose');
+const wardrobe=require('../services/wardrobe');
 const Game = require('../models/game');
 const billing = require('../services/storeBilling');
 
@@ -8,6 +9,8 @@ const inventory = new mongoose.Schema({
   _id: String,
   dailyTotal:{type:Number,default:0},
   claimDay:Number, claimIndex:Number, claimAmount:Number,
+  character:{type:[Number],default:undefined},
+  clothing:{type:[Number],default:[]},
   seatThemes:{type:[Number],default:undefined},
   themes: {type:[Number],default:[]},
   owned: {type:[Number], default:[0]},
@@ -41,17 +44,26 @@ function daily(item,c,today=dayNumber()){
     resetAt:(today+1)*86400000,serverTime:Date.now()};
 }
 
+// Preserve fixed array lengths for clients that predate the bonus packs.
+function effectCatalog(req,c) {
+  const names=['Super Slam','Raise the Roof'];
+  const count=req.query.packs==='5'?2:req.query.packs==='4'?1:0;
+  const bonus=names.slice(0,count).map(name=>({name,enabled:true,price:0,currency:'free'}));
+  return {...c,effects:[...c.effects,...bonus]};
+}
 function snapshot(item,earned,account,c) {
   const themes=union(free(c.themes),item?.themes);
   const owned=union(free(c.effects),item?.owned);
-  return {catalog:c,prices:c.effects.map(e=>e.price),themePrices:c.themes.map(e=>e.price),
+  return {character:item?.character||[],clothing:item?.clothing||[],clothingPrices:wardrobe.prices,
+    catalog:c,prices:c.effects.map(e=>e.price),themePrices:c.themes.map(e=>e.price),
     themes,owned,seatThemes:item?.seatThemes,roundReward:c.roundReward,winBonus:c.winBonus,
     daily:daily(item,c),coins:earned+(item?.dailyTotal||0)-(item?.spent||0), rubies:item?.rubies||0,
     pack:billing.pack,account,stores:account?['google','apple'].filter(billing.configured):[],
-    equipped:item?.equipped||0};
+    equipped:c.effects[item?.equipped]?item.equipped:0};
 }
 router.get('/',async(req,res)=>{
-  const [earned,item,c]=await Promise.all([earnings(req.userId),Inventory.findById(req.userId),catalog()]);
+  const [earned,item,base]=await Promise.all([earnings(req.userId),Inventory.findById(req.userId),catalog()]);
+  const c=effectCatalog(req,base);
   res.json(snapshot(item,earned,req.storeAccount,c));
 });
 
@@ -72,11 +84,11 @@ router.post('/redeem',async(req,res)=>{
 
 router.post('/',async(req,res)=>{
   const {id,action,seatThemes}=req.body;
-  const c=await catalog();
+  const c=effectCatalog(req,await catalog());
   const theme=action==='buyTheme';
   const entry=(theme?c.themes:c.effects)[id];
-  if(action==='daily' && !req.profile) return res.sendStatus(401);
-  if(action!=='daily' && action!=='themes' && (!['buyTheme','buy','equip'].includes(action) ||
+  if((action==='daily'||action==='character') && !req.profile) return res.sendStatus(401);
+  if(action!=='character' && action!=='daily' && action!=='themes' && (!['buyTheme','buy','equip'].includes(action) ||
      !Number.isInteger(id) || !entry?.enabled || (action!=='equip' && !entry.price)))
     return res.status(400).json({error:'Item unavailable'});
   const _id=req.userId;
@@ -84,7 +96,21 @@ router.post('/',async(req,res)=>{
   const current=await Inventory.findOneAndUpdate({_id},{$setOnInsert:{owned:[0],equipped:0,spent:0}},
     {upsert:true,new:true});
   let item;
-  if(action==='daily'){
+  if(action==='character'){
+    const {character,quote}=req.body;
+    const order=wardrobe.quote(character,current.clothing);
+    if(!order)return res.status(400).json({error:'Invalid character'});
+    if(quote?.price!==order.cost || quote.currency!=='Coins')
+      return res.status(409).json({error:'Outfit changed. Refresh your wardrobe.'});
+    const filter={_id},update={$set:{character}};
+    if(order.cost){
+      filter.clothing={$nin:order.items};
+      filter.spent={$lte:earned+(current.dailyTotal||0)-order.cost};
+      update.$inc={spent:order.cost};
+      update.$addToSet={clothing:{$each:order.items}};
+    }
+    item=await Inventory.findOneAndUpdate(filter,update,{new:true});
+  } else if(action==='daily'){
     const today=dayNumber();
     const {claimed,index,amount}=daily(current,c,today);
     // Compare the previously read day so overlapping requests credit once.
@@ -116,5 +142,5 @@ router.post('/',async(req,res)=>{
   if(!item) return res.status(409).json({error:'Check your balance and owned effects'});
   res.json(snapshot(item,earned,req.storeAccount,c));
 });
-router.styles=async ids=>Inventory.find({_id:{$in:ids}},'seatThemes equipped').lean();
+router.styles=async ids=>Inventory.find({_id:{$in:ids}},'seatThemes equipped character').lean();
 module.exports=router;
