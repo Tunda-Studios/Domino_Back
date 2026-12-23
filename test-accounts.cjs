@@ -347,6 +347,34 @@ async function run(){
   await api('auth/delete-account',{password:'wrong-pass'},401,delHeaders);
   await api('auth/delete-account',{password:delAccount.password},204,delHeaders);
   await api('auth/me',null,401,delHeaders);
+  // Legal pages, web account deletion, guest store restriction, webhook gating, and refund reconciliation.
+  for(const page of ['/privacy','/terms','/support','/delete-account']){
+    const r=await fetch('http://127.0.0.1:3021'+page);
+    assert.equal(r.status,200,page);
+  }
+  const webDel={email:'webdel@example.com',password:'web-delete-password-123',displayName:'WebDel'};
+  await User.create({...webDel,username:crypto.randomUUID(),isVerified:true});
+  const webLogin=await api('auth/login',webDel);
+  const webDelRes=await fetch('http://127.0.0.1:3021/delete-account',{
+    method:'POST',body:new URLSearchParams({email:webDel.email,password:webDel.password})
+  });
+  assert.equal(webDelRes.status,200);
+  await api('auth/me',null,401,{Authorization:'Bearer '+webLogin.token});
+  const guestWallet=await api('finishers',null,200,{Authorization:'','x-user-id':'guest-no-iap'});
+  assert(!guestWallet.account && guestWallet.stores.length===0);
+  assert.equal((await fetch(root+'webhooks/apple',{method:'POST',headers:{'content-type':'application/json'},body:'{}'})).status,403);
+  assert.equal((await fetch(root+'webhooks/google',{method:'POST',headers:{'content-type':'application/json'},body:'{}'})).status,403);
+  const billing=require('./services/storeBilling');
+  const WalletTx=require('./models/walletTransaction');
+  const testReceipt=billing.hash('apple:tx-refund-1');
+  await db.connection.collection('finisherinventories').updateOne({_id:me.id},{$set:{rubies:60}});
+  await WalletTx.create({userId:me.id,type:'store_redeem',currency:'Rubies',amount:60,balanceAfter:60,itemId:'domino_rubies_60',itemName:'domino_rubies_60',store:'apple',receiptHash:testReceipt});
+  const refunded=await billing.reconcileRefund({store:'apple',receiptHash:testReceipt,status:'refunded'});
+  assert.equal(refunded.matched,true);
+  assert.equal(refunded.balanceAfter,0);
+  assert.equal((await billing.reconcileRefund({store:'apple',receiptHash:testReceipt,status:'refunded'})).matched,false);
+  assert.equal((await api('finishers')).rubies,0);
+  console.log('PASS legal pages, web deletion, signed-in IAP gate, webhook gating, and idempotent refund reconciliation');
   console.log('PASS health, cloud preferences, push token, room leave, inbox metadata, chat report/mute, account deletion');
   console.log('PASS database pricing, stock, reward history, waiting room, ownership and duplicate purchase');
 }

@@ -3,6 +3,8 @@
 - `routes/game.js` contains `view`, practice, room creation, join, start, move, history and inbox handlers under `/api`.
 - `routes/finishers.js` contains inventory, earnings, purchases, equipment and receipt redemption.
 - `routes/auth.js` handles register, login, email verification, password reset, `/me`, `POST /preferences`, `POST /push-token`, `POST /delete-account`, and `/logout`.
+- `routes/legal.js` serves hosted `/privacy`, `/terms`, `/support`, and web `GET/POST /delete-account` pages for Google Play & App Store compliance.
+- `routes/webhooks.js` handles Apple App Store Server Notifications V2 (`/api/webhooks/apple`) and Google Play RTDN (`/api/webhooks/google`) refund/revocation reconciliation.
 - `POST /api/games/:id/seen` advances the requesting seat read position without changing game revision.
 - `POST /api/games/:id/leave` removes a seated player from a waiting private room (transferring host or deleting empty rooms).
 - `routes/friends.js` handles friend codes, mutual requests, waiting groups and invitations at `/api/friends`.

@@ -186,20 +186,23 @@ router.post('/push-token',async(req,res)=>{
   await User.updateOne({_id:userId},{$push:{pushTokens:{$each:[{token,platform,updatedAt:new Date()}],$slice:-5}}});
   res.sendStatus(204);
 });
+async function deleteUserAccount(objectId){
+  const acctId='acct-'+objectId;
+  await Promise.all([
+    Session.deleteMany({user:objectId}),
+    mongoose.connection.collection('friendships').deleteMany({members:acctId}),
+    mongoose.connection.collection('finisherinventories').deleteOne({_id:acctId}),
+    WalletTransaction.deleteMany({userId:acctId}),
+    User.deleteOne({_id:objectId})
+  ]);
+}
 router.post('/delete-account',limit,async(req,res)=>{
   const password=typeof req.body?.password==='string'?req.body.password:'';
   if(!password || Buffer.byteLength(password)>72) return res.status(400).json({error:'Enter your password to confirm deletion.'});
   const objectId=req.userId.slice(5);
   const user=await User.findById(objectId).select('+password');
   if(!user || !await user.comparePassword(password)) return res.status(401).json({error:'Invalid password.'});
-  const acctId=req.userId;
-  await Promise.all([
-    Session.deleteMany({user:user._id}),
-    mongoose.connection.collection('friendships').deleteMany({members:acctId}),
-    mongoose.connection.collection('finisherinventories').deleteOne({_id:acctId}),
-    WalletTransaction.deleteMany({userId:acctId}),
-    User.deleteOne({_id:user._id})
-  ]);
+  await deleteUserAccount(user._id);
   res.sendStatus(204);
 });
 router.post('/logout',async(req,res)=>{
@@ -207,4 +210,4 @@ router.post('/logout',async(req,res)=>{
   res.sendStatus(204);
 });
 router.use((error,req,res,next)=>res.status(500).json({error:'Account service unavailable.'}));
-module.exports={router,identify,resolve};
+module.exports={router,identify,resolve,deleteUserAccount};

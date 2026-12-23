@@ -31,6 +31,8 @@ app.use((req, res, next) => {
   next();
 });
 const auth=require('./routes/auth');
+app.use('/',require('./routes/legal'));
+app.use('/api/webhooks',require('./routes/webhooks'));
 app.use('/api/auth',auth.router);
 app.use('/api',auth.identify,gameRouter);
 
