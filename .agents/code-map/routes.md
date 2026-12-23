@@ -2,11 +2,12 @@
 
 - `routes/game.js` contains `view`, practice, room creation, join, start, move, history and inbox handlers under `/api`.
 - `routes/finishers.js` contains inventory, earnings, purchases, equipment and receipt redemption.
-- Check for `routes/auth.js` in the current checkout before editing account endpoints.
+- `routes/auth.js` handles register, login, email verification, password reset, `/me`, `POST /preferences`, `POST /push-token`, `POST /delete-account`, and `/logout`.
 - `POST /api/games/:id/seen` advances the requesting seat read position without changing game revision.
+- `POST /api/games/:id/leave` removes a seated player from a waiting private room (transferring host or deleting empty rooms).
 - `routes/friends.js` handles friend codes, mutual requests, waiting groups and invitations at `/api/friends`.
 - game.js exposes POST /api/quick and POST /api/games/:id/cancel-quick. Room state includes serverNow for the Blitz countdown and only the stock count for the draw pile. friends.js filters public queues.
-- routes/chat.js handles GET and POST /api/games/:id/chat for seated live players. Game.chat stores the last 50 filtered messages.
+- routes/chat.js handles GET and POST /api/games/:id/chat (enforcing `mutedUntil`) and POST /api/games/:id/chat/report for seated live players. Game.chat stores the last 50 filtered messages.
 - routes/finishers.js effectCatalog slices DB-backed `domino_settings.shop.effects` to 3, 4 (`?packs=4`) or 5 (`?packs=5`) effects for client compatibility.
 - GET /api/finishers/transactions returns the requesting user's recent wallet ledger entries without receipt hashes.
 - POST /api/finishers action character buys and equips a signed-in outfit atomically using `domino_settings.shop.wardrobe`. Game views expose the look only.

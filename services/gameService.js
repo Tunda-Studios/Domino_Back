@@ -202,6 +202,26 @@ async function quickMatch(userId,displayName,leaveId,turnSeconds=300){
   throw Error('Queue busy. Retry.');
 }
 
-module.exports = { quickMatch,
+async function leaveGame(gameId, userId) {
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const game = await Game.findOne({ _id: gameId, practice: { $ne: true }, quick: { $ne: true }, status: 'waiting' });
+    if (!game || !game.players.some(p => p.userId === userId)) throw Error('Room cannot be left');
+    try {
+      if (game.players.length === 1) {
+        const result = await Game.deleteOne({ _id: game._id, __v: game.__v, status: 'waiting' });
+        if (!result.deletedCount) continue;
+        return null;
+      }
+      game.players = game.players.filter(p => p.userId !== userId);
+      if (game.ownerUserId === userId) game.ownerUserId = game.players[0].userId;
+      return await game.save();
+    } catch (e) {
+      if (e.name !== 'VersionError' && e.name !== 'DocumentNotFoundError') throw e;
+    }
+  }
+  throw Error('Room busy. Retry.');
+}
+
+module.exports = { quickMatch, leaveGame,
   createGame, joinGame, startGame, playMove, practice
 };

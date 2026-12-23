@@ -1,6 +1,6 @@
 # services
 
-- `gameService.js` contains `createGame`, `joinGame`, `startGame`, `practice`, `resetClock` and `playMove`.
+- `gameService.js` contains `createGame`, `joinGame`, `leaveGame`, `startGame`, `practice`, `resetClock` and `playMove`.
 - `rules/index.js` selects the game mode. `rules/cutthroatRules.js` handles initialization, placement, locks and wins.
 - `storeBilling.js` verifies supported mobile purchases for configured packs. `catalog.js` loads, backfills, and validates `domino_settings.shop` (themes, all 5 effects, wardrobe pricing, and rubyPacks).
 - `recap.js` collects public plays and forced skips per seat. The login response includes unread live rooms.

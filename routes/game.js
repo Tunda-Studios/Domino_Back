@@ -86,6 +86,14 @@ router.post('/games/:id/cancel-quick',async(req,res)=>{
   }catch{res.status(409).json({error:'Refresh room'});}
 });
 
+router.post('/games/:id/leave',async(req,res)=>{
+  try{
+    const room=await gameService.leaveGame(req.params.id,req.userId);
+    if(room)gameEvents.emit('update',room);
+    res.sendStatus(204);
+  }catch{res.status(409).json({error:'Refresh room'});}
+});
+
 router.post('/practice', async (req,res) => {
   const game = await gameService.practice(req.userId,req.profile?.displayName,req.body?.maxPlayers??4);
   res.json(await view(game,req.userId));
@@ -206,6 +214,12 @@ router.get('/games-inbox', async (req, res) => {
         mode: g.mode,
         status: expired?'expired':g.status, turnDeadline:g.turnDeadline,
         myTurn,
+        roundNumber: g.roundNumber || 0,
+        playersCount: g.players.length,
+        maxPlayers: g.maxPlayers || 4,
+        turnSeconds: g.turnSeconds || 86400,
+        quick: Boolean(g.quick),
+        practice: Boolean(g.practice),
         opponentNames,
         lastMoveAt: g.lastMoveAt || g.updatedAt,
         lastRoundWinnerUserId: seatId(g,g.lastRoundWinnerUserId) || null

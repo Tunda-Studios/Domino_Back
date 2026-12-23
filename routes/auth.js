@@ -3,6 +3,7 @@ const mongoose=require('mongoose');
 const User=require('../models/user');
 const router=require('express').Router();
 const Game=require('../models/game');
+const WalletTransaction=require('../models/walletTransaction');
 const digest=value=>crypto.createHash('sha256').update(value).digest('hex');
 const Session=mongoose.model('LoginSession',new mongoose.Schema({
   version:{type:Number,default:0}, _id:String, user:{type:mongoose.Schema.Types.ObjectId,ref:'User',required:true},
@@ -17,15 +18,26 @@ function limit(req,res,next) {
   if(++a.count>30) return res.status(429).json({error:'Try again later.'});
   next();
 }
+function defaultPreferences(pref={}){
+  return {
+    avatar:Number.isInteger(pref.avatar)&&pref.avatar>=0&&pref.avatar<=3?pref.avatar:0,
+    highlightMoves:pref.highlightMoves!==false,
+    showFinishers:pref.showFinishers!==false,
+    dailyReminders:pref.dailyReminders!==false,
+    soundEnabled:pref.soundEnabled!==false
+  };
+}
 function profile(user) {
   return {id:'acct-'+user._id,displayName:user.displayName,email:user.email,
-    linked:user.providers.map(p=>p.provider)};
+    linked:user.providers.map(p=>p.provider),preferences:defaultPreferences(user.preferences)};
 }
 async function resolve(header) {
   if(!/^Bearer sess_[a-f0-9]{64}$/.test(header||'')) return null;
   const session=await Session.findOne({_id:digest(header.slice(7)),expires:{$gt:new Date()}})
-    .populate('user','displayName email providers isVerified sessionVersion');
-  return session?.user?.isVerified && session.version===session.user.sessionVersion?session:null;
+    .populate('user','displayName email providers isVerified sessionVersion preferences bannedUntil mutedUntil');
+  if(!session?.user?.isVerified || session.version!==session.user.sessionVersion) return null;
+  if(session.user.bannedUntil && session.user.bannedUntil>new Date()) return null;
+  return session;
 }
 async function identify(req,res,next) {
   const header=req.get('authorization');
@@ -142,10 +154,54 @@ router.post(['/register','/login'],limit,async(req,res)=>{
   const user=await User.findOne({email:address}).select('+password');
   if(!user || !await user.comparePassword(password)) return res.status(401).json({error:'Invalid email or password.'});
   if(!user.isVerified)return res.status(403).json({error:'Verify your email before signing in. You can request a new link.'});
+  if(user.bannedUntil && user.bannedUntil>new Date()) return res.status(403).json({error:'This account is temporarily suspended.'});
   return issue(user,res);
 });
 router.use(identify,(req,res,next)=>req.profile?next():res.sendStatus(401));
 router.get('/me',(req,res)=>res.json(req.profile));
+router.post('/preferences',async(req,res)=>{
+  const body=req.body||{};
+  const update={};
+  if(body.avatar!==undefined){
+    if(!Number.isInteger(body.avatar)||body.avatar<0||body.avatar>3)return res.status(400).json({error:'Invalid avatar.'});
+    update['preferences.avatar']=body.avatar;
+  }
+  for(const key of ['highlightMoves','showFinishers','dailyReminders','soundEnabled']){
+    if(body[key]!==undefined){
+      if(typeof body[key]!=='boolean')return res.status(400).json({error:'Invalid preference value.'});
+      update['preferences.'+key]=body[key];
+    }
+  }
+  if(!Object.keys(update).length) return res.json({preferences:req.profile.preferences});
+  const user=await User.findByIdAndUpdate(req.userId.slice(5),{$set:update},{new:true,projection:{preferences:1}}).lean();
+  if(!user) return res.sendStatus(404);
+  res.json({preferences:defaultPreferences(user.preferences)});
+});
+router.post('/push-token',async(req,res)=>{
+  const token=typeof req.body?.token==='string'?req.body.token.trim():'';
+  const platform=['android','ios','web','desktop'].includes(req.body?.platform)?req.body.platform:'android';
+  if(!token || token.length>512) return res.status(400).json({error:'Invalid push token.'});
+  const userId=req.userId.slice(5);
+  await User.updateOne({_id:userId},{$pull:{pushTokens:{token}}});
+  await User.updateOne({_id:userId},{$push:{pushTokens:{$each:[{token,platform,updatedAt:new Date()}],$slice:-5}}});
+  res.sendStatus(204);
+});
+router.post('/delete-account',limit,async(req,res)=>{
+  const password=typeof req.body?.password==='string'?req.body.password:'';
+  if(!password || Buffer.byteLength(password)>72) return res.status(400).json({error:'Enter your password to confirm deletion.'});
+  const objectId=req.userId.slice(5);
+  const user=await User.findById(objectId).select('+password');
+  if(!user || !await user.comparePassword(password)) return res.status(401).json({error:'Invalid password.'});
+  const acctId=req.userId;
+  await Promise.all([
+    Session.deleteMany({user:user._id}),
+    mongoose.connection.collection('friendships').deleteMany({members:acctId}),
+    mongoose.connection.collection('finisherinventories').deleteOne({_id:acctId}),
+    WalletTransaction.deleteMany({userId:acctId}),
+    User.deleteOne({_id:user._id})
+  ]);
+  res.sendStatus(204);
+});
 router.post('/logout',async(req,res)=>{
   await Session.deleteOne({_id:req.sessionId});
   res.sendStatus(204);

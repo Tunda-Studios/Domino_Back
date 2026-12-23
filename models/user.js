@@ -80,6 +80,24 @@ const userSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    preferences: {
+      avatar: { type: Number, default: 0, min: 0, max: 3 },
+      highlightMoves: { type: Boolean, default: true },
+      showFinishers: { type: Boolean, default: true },
+      dailyReminders: { type: Boolean, default: true },
+      soundEnabled: { type: Boolean, default: true },
+    },
+    pushTokens: {
+      type: [{
+        token: { type: String, required: true },
+        platform: { type: String, enum: ['android', 'ios', 'web', 'desktop'], default: 'android' },
+        updatedAt: { type: Date, default: Date.now },
+      }],
+      default: [],
+      select: false,
+    },
+    mutedUntil: { type: Date },
+    bannedUntil: { type: Date },
     verificationToken: {
       type: String,
       select: false,

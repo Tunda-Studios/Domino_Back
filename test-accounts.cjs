@@ -314,9 +314,43 @@ async function run(){
   assert(!JSON.stringify(stats).includes('acct-'));
   assert.deepEqual(await call(0,'stats'),stats);
   console.log('PASS profile stats, all modes, shared ranks and repeat reads');
+  // Health, cloud preferences, push token, private room leave, inbox metadata, chat report/mute, and account deletion.
+  const health=await fetch('http://127.0.0.1:3021/health');
+  assert.equal(health.status,200);
+  assert.equal((await health.json()).ok,true);
+  const prefs=await call(0,'auth/preferences',{avatar:2,soundEnabled:false,highlightMoves:false});
+  assert.equal(prefs.preferences.avatar,2);
+  assert.equal(prefs.preferences.soundEnabled,false);
+  assert.equal((await call(0,'auth/me')).preferences.avatar,2);
+  await call(0,'auth/push-token',{token:'fcm-test-token-123',platform:'android'},204);
+  await call(0,'auth/push-token',{token:'',platform:'android'},400);
+  const leaveRoom=await call(0,'games',{mode:'cutthroat',maxPlayers:2,turnSeconds:3600});
+  await call(1,'games/'+leaveRoom._id+'/join',{});
+  const inbox=await call(0,'games-inbox');
+  const inboxEntry=inbox.games.find(g=>g._id===leaveRoom._id);
+  assert.equal(inboxEntry.playersCount,2);
+  assert.equal(inboxEntry.maxPlayers,2);
+  assert.equal(inboxEntry.turnSeconds,3600);
+  await call(0,'games/'+leaveRoom._id+'/chat/report',{reason:'Spam in lobby'},201);
+  await User.updateOne({_id:ids[1].slice(5)},{$set:{mutedUntil:new Date(Date.now()+60000)}});
+  await call(1,'games/'+leaveRoom._id+'/chat',{text:'hello'},403);
+  await User.updateOne({_id:ids[1].slice(5)},{$unset:{mutedUntil:1}});
+  await call(0,'games/'+leaveRoom._id+'/leave',{},204);
+  assert.equal((await call(1,'games/'+leaveRoom._id)).players.length,1);
+  await call(1,'games/'+leaveRoom._id+'/leave',{},204);
+  await call(1,'games/'+leaveRoom._id,null,404);
+  // Delete friend3's account and confirm cleanup + session revocation.
+  const delAccount={email:'deluser@example.com',password:'super-secret-delete-123',displayName:'TempUser'};
+  await User.create({...delAccount,username:crypto.randomUUID(),isVerified:true});
+  const delLogin=await api('auth/login',delAccount);
+  const delHeaders={Authorization:'Bearer '+delLogin.token};
+  await api('auth/delete-account',{password:'wrong-pass'},401,delHeaders);
+  await api('auth/delete-account',{password:delAccount.password},204,delHeaders);
+  await api('auth/me',null,401,delHeaders);
+  console.log('PASS health, cloud preferences, push token, room leave, inbox metadata, chat report/mute, account deletion');
   console.log('PASS database pricing, stock, reward history, waiting room, ownership and duplicate purchase');
 }
 run().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{
-  if(db.connection.name===database && db.connection.readyState===1)await Promise.all(['friendships','users','loginsessions','games','finisherinventories','wallettransactions','domino_settings'].map(name=>db.connection.collection(name).deleteMany({})));
+  if(db.connection.name===database && db.connection.readyState===1)await Promise.all(['friendships','users','loginsessions','games','finisherinventories','wallettransactions','reports','domino_settings'].map(name=>db.connection.collection(name).deleteMany({})));
   process.exit(process.exitCode||0);
 });
