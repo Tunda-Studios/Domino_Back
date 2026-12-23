@@ -10,3 +10,4 @@
 - routes/finishers.js effectCatalog adds free Super Slam (3) to GET/POST /api/finishers?packs=4. Older inventory responses retain three effects.
 - GET/POST /api/finishers?packs=5 adds Raise the Roof (4) alongside Super Slam.
 - POST /api/finishers action character buys and equips a signed-in outfit atomically. Game views expose the look only.
+- routes/game.js GET /api/stats returns personal mode records and the leaderboard.

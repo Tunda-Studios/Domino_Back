@@ -265,6 +265,27 @@ async function run(){
   assert.equal((await social(1)).entries.length,0);
   assert.equal((await social(0)).entries.length,2);
   console.log('PASS four signed-in players, mutual requests, direct join, invite, decline, full room, start and removal');
+  const ids=await Promise.all(players.map(async(_,i)=>(await call(i,'auth/me')).id));
+  const initialStats=await call(0,'stats');
+  assert.equal(initialStats.modes.all.games,0);
+  assert.equal(initialStats.rank,null);
+  const fixtures=[{practice:true},{},{},{},{quick:true},{quick:true,turnSeconds:60},{quick:true}];
+  await Game.collection.insertMany(fixtures.map((options,i)=>({
+    mode:'cutthroat',status:'completed',lastMoveAt:new Date(1000+i),...options,
+    players:ids.slice(0,[2,2,3,4,4,4,4][i]).map((userId,j)=>({userId,wins:j===(i%2)?6:1})),
+    matchWinnerUserId:ids[i%2]
+  })));
+  const stats=await call(0,'stats');
+  assert.deepEqual(stats.modes.all,{games:7,wins:4,losses:3,roundsWon:27,winRate:57.1,streak:1,bestStreak:1});
+  for(const key of ['solo','blitz','private2','private3','private4'])assert.equal(stats.modes[key].games,1);
+  assert.equal(stats.modes.quick.wins,2);
+  assert.equal(stats.rank.place,1);
+  assert.equal(stats.rank.games,3);
+  assert.deepEqual(stats.leaders.map(p=>p.place),[1,2,3,3]);
+  assert.equal((await call(1,'stats')).rank.place,2);
+  assert(!JSON.stringify(stats).includes('acct-'));
+  assert.deepEqual(await call(0,'stats'),stats);
+  console.log('PASS profile stats, all modes, shared ranks and repeat reads');
   console.log('PASS database pricing, stock, reward history, waiting room, ownership and duplicate purchase');
 }
 run().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{
