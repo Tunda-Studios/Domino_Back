@@ -1,8 +1,10 @@
 # Repository root
 
-- `server.js` handles HTTP startup, `/health`, security headers, WebSocket subscriptions and update events (debug routes disabled in production).
+- `server.js` handles HTTP startup, `/health`, security headers, WebSocket subscriptions and update events.
+- `config.js` loads `PORT` and `MONGO_CONN_URL` from environment variables.
+- `catalog.seed.json` defines the default `domino_settings` (`_id: "shop"`) document: rewards, bots, themes, 5 effects with subtitles, wardrobe schema/pricing, rubyPacks, gameplay `rules`, and chat `moderation`.
+- `launch-connected.cjs` launches local Windows builds after probing `/health`.
 - `models/game.js` stores seats, board, turn deadline, moves and round results.
 - `models/user.js` stores profiles, cloud `preferences`, `pushTokens`, moderation fields (`mutedUntil`/`bannedUntil`) and authentication fields.
 - `models/walletTransaction.js` records immutable Coin and Ruby credits and debits (daily claims, shop purchases, wardrobe outfits, and store redemptions).
 - `models/report.js` stores player/chat moderation reports with chat snapshots.
-- test-lobby.cjs checks Blitz expiry, isolated Quick Match queues, private tables and draw rules.

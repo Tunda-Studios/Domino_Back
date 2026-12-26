@@ -2,11 +2,20 @@ const router = require('express').Router({mergeParams:true});
 const Game = require('../models/game');
 const User = require('../models/user');
 const Report = require('../models/report');
+const {catalog} = require('../services/catalog');
 
-const blocked = /(?<![\p{L}\p{N}])(?:ass(?:holes?)?|bastards?|bitch(?:es|ing)?|bullshit|cock[s]?|cunts?|damn(?:ed)?|dicks?|douchebags?|fag(?:got)?s?|(?:mother)?fuck(?:s|ed|ing|ers?)?|nigg(?:as?|ers?)|piss(?:ed|ing)?|pussy|shit(?:ty|s|ting|head[s]?)?|sluts?|twats?|whores?)(?![\p{L}\p{N}])/giu;
+const escapeRegex = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-function clean(text){
-  return text.normalize('NFKC').replace(/\p{Cf}/gu,'').replace(/[\s\p{Cc}]+/gu,' ').trim().replace(blocked,'****');
+function buildBlockedRegex(words){
+  const list=(words||[]).map(w=>typeof w==='string'?w.trim():'').filter(Boolean);
+  if(!list.length) return null;
+  const pattern=list.sort((a,b)=>b.length-a.length).map(escapeRegex).join('|');
+  return new RegExp(`(?<![\\p{L}\\p{N}])(?:${pattern})(?![\\p{L}\\p{N}])`,'giu');
+}
+
+function clean(text,blocked){
+  const normalized=text.normalize('NFKC').replace(/\p{Cf}/gu,'').replace(/[\s\p{Cc}]+/gu,' ').trim();
+  return blocked ? normalized.replace(blocked,'****') : normalized;
 }
 
 router.post('/report',async(req,res)=>{
@@ -15,19 +24,21 @@ router.post('/report',async(req,res)=>{
   const room={_id:id,practice:false,'players.userId':req.userId};
   const game=await Game.findOne(room,'players.userId +chat').lean();
   if(!game)return res.sendStatus(404);
-  const rawReason=typeof req.body?.reason==='string'?clean(req.body.reason):'';
+  const {moderation}=await catalog();
+  const blocked=buildBlockedRegex(moderation.blockedWords);
+  const rawReason=typeof req.body?.reason==='string'?clean(req.body.reason,blocked):'';
   const reason=rawReason || 'Inappropriate chat or behavior';
-  if(reason.length>200)return res.status(400).json({error:'Report reason is too long.'});
+  if(reason.length>moderation.maxReportReasonLength)return res.status(400).json({error:'Report reason is too long.'});
   const targetSeat=Number.isInteger(req.body?.seat)&&req.body.seat>=0&&req.body.seat<game.players.length?req.body.seat:undefined;
-  const recent=await Report.countDocuments({reporterId:req.userId,gameId:game._id,createdAt:{$gt:new Date(Date.now()-300000)}});
-  if(recent>=3)return res.status(429).json({error:'Report already submitted for this room.'});
+  const recent=await Report.countDocuments({reporterId:req.userId,gameId:game._id,createdAt:{$gt:new Date(Date.now()-moderation.reportWindowMs)}});
+  if(recent>=moderation.reportRateLimit)return res.status(429).json({error:'Report already submitted for this room.'});
   await Report.create({
     reporterId:req.userId,
     gameId:game._id,
     targetSeat,
     targetUserId:targetSeat!==undefined?game.players[targetSeat].userId:undefined,
     reason,
-    chatSnapshot:(game.chat||[]).slice(-20)
+    chatSnapshot:moderation.reportSnapshotSize?(game.chat||[]).slice(-moderation.reportSnapshotSize):[]
   });
   res.status(201).json({reported:true});
 });
@@ -45,14 +56,17 @@ router.use(async(req,res,next)=>{
     const acct=await User.findById(req.userId.slice(5),'mutedUntil').lean();
     if(acct?.mutedUntil && acct.mutedUntil>new Date())return res.status(403).json({error:'Chat is temporarily muted on this account.'});
   }
+  const {moderation}=await catalog();
+  const blocked=buildBlockedRegex(moderation.blockedWords);
+  const maxLen=moderation.maxMessageLength;
   const raw=req.body?.text;
-  const text=typeof raw==='string' && raw.length<=160 && clean(raw);
-  if(!text || text.length>160)return res.status(400).json({error:'Use 1 to 160 characters.'});
+  const text=typeof raw==='string' && raw.length<=maxLen && clean(raw,blocked);
+  if(!text || text.length>maxLen)return res.status(400).json({error:`Use 1 to ${maxLen} characters.`});
   const seat=game.players.findIndex(p=>p.userId===req.userId);
-  const message={seat,name:clean(game.players[seat].displayName),text};
+  const message={seat,name:clean(game.players[seat].displayName,blocked),text};
   // Append atomically without advancing the game's optimistic move revision.
   const updated=await Game.findOneAndUpdate({...room,[`players.${seat}.userId`]:req.userId},
-    {$push:{chat:{$each:[message],$slice:-50}}},
+    {$push:{chat:{$each:[message],$slice:-moderation.maxHistory}}},
     {new:true,timestamps:false,projection:{chat:1}}).lean();
   if(!updated)return res.sendStatus(404);
   res.json(updated.chat);

@@ -2,11 +2,14 @@ const {getRules} = require('./rules')
 const {catalog,prior}=require('./catalog');
 const Game = require('../models/game');
 
-async function createGame({ mode, ownerUserId, ownerName, maxPlayers, turnSeconds=86400 }) {
-  if (mode==='cutthroat' && ![2,3,4].includes(maxPlayers)) throw Error('Choose two to four seats');
-  if (![60,300,3600,86400].includes(turnSeconds)) throw Error('Invalid turn duration');
+async function createGame({ mode, ownerUserId, ownerName, maxPlayers, turnSeconds }) {
+  getRules(mode);
+  const { rules: ruleConfig } = await catalog();
+  const duration = turnSeconds ?? ruleConfig.privateTimers[0];
+  if (mode==='cutthroat' && !ruleConfig.seatOptions.includes(maxPlayers)) throw Error('Choose two to four seats');
+  if (!ruleConfig.privateTimers.includes(duration)) throw Error('Invalid turn duration');
   const game = new Game({
-    turnSeconds,
+    turnSeconds: duration,
     mode,
     ownerUserId,
     maxPlayers,
@@ -37,9 +40,10 @@ async function startGame(gameId, userId) {
 
   if (game.ownerUserId !== userId || game.status !== 'waiting') throw new Error('Only the owner can start a waiting game');
   if (game.mode === 'cutthroat' && (game.quick || game.players.length !== game.maxPlayers)) throw new Error('Every seat must be filled');
+  const { rules: ruleConfig } = await catalog();
   const rules = getRules(game.mode);
-  rules.initMatch(game);
-  rules.initRound(game);
+  rules.initMatch(game, ruleConfig);
+  rules.initRound(game, ruleConfig);
   resetClock(game);
 
   await game.save();
@@ -47,8 +51,8 @@ async function startGame(gameId, userId) {
 }
 
 async function practice(userId,name='You',maxPlayers=4) {
-  if(![2,3,4].includes(maxPlayers))throw Error('Invalid practice size');
   const config=await catalog();
+  if(!config.rules.seatOptions.includes(maxPlayers))throw Error('Invalid practice size');
   const game = new Game({
     mode:'cutthroat', practice:true, maxPlayers, ownerUserId:userId,
     players:[name,...config.bots.slice(0,maxPlayers-1)].map((displayName,i) => ({
@@ -56,8 +60,8 @@ async function practice(userId,name='You',maxPlayers=4) {
     }))
   });
   const rules = getRules(game.mode);
-  rules.initMatch(game);
-  rules.initRound(game);
+  rules.initMatch(game, config.rules);
+  rules.initRound(game, config.rules);
   return game.save();
 }
 
@@ -79,7 +83,8 @@ async function playMove({ gameId, userId, tile, end, action, revision }) {
     if (game.turnDeadline && game.turnDeadline<=new Date()) throw Error('Turn expired');
     if (revision!==game.__v || game.status!=='in_progress') throw Error('Refresh table');
     if (action==='deal' && game.phase==='round_end') {
-      rules.initRound(game);
+      const { rules: ruleConfig } = await catalog();
+      rules.initRound(game, ruleConfig);
       resetClock(game);
       return game.save();
     }
@@ -92,7 +97,8 @@ async function playMove({ gameId, userId, tile, end, action, revision }) {
     if (revision !== game.__v || game.status !== 'in_progress') throw new Error('Refresh table');
     if (action === 'deal') {
       if (game.phase !== 'round_end') throw new Error('Round in progress');
-      rules.initRound(game);
+      const { rules: ruleConfig } = await catalog();
+      rules.initRound(game, ruleConfig);
       return game.save();
     }
     if (action === 'bot') {
@@ -146,7 +152,8 @@ async function playMove({ gameId, userId, tile, end, action, revision }) {
     } else if (game.practice || game.mode==='cutthroat') {
       game.phase = 'round_end';
     } else {
-      rules.initRound(game);
+      const { rules: ruleConfig } = await catalog();
+      rules.initRound(game, ruleConfig);
     }
   }
 
@@ -168,8 +175,10 @@ async function playMove({ gameId, userId, tile, end, action, revision }) {
 
 // One waiting document per clock, guarded by a unique sparse index and revision checks.
 // The fourth seat and first deal are committed together.
-async function quickMatch(userId,displayName,leaveId,turnSeconds=300){
-  const queueKey=turnSeconds===60?"cutthroat-4-blitz":"cutthroat-4";
+async function quickMatch(userId,displayName,leaveId,turnSeconds){
+  const { rules: ruleConfig } = await catalog();
+  const duration = turnSeconds === ruleConfig.blitzSeconds ? ruleConfig.blitzSeconds : ruleConfig.quickSeconds;
+  const queueKey = duration === ruleConfig.blitzSeconds ? "cutthroat-4-blitz" : "cutthroat-4";
   await Game.init();
   for(let attempt=0;attempt<12;attempt++){
     const room=await Game.findOne(leaveId?{_id:leaveId,quick:true,status:'waiting'}:{queueKey});
@@ -186,14 +195,14 @@ async function quickMatch(userId,displayName,leaveId,turnSeconds=300){
         return await room.save();
       }
       if(!room)return await Game.create({mode:'cutthroat',quick:true,queueKey,
-        ownerUserId:userId,turnSeconds,players:[{userId,displayName}]});
+        ownerUserId:userId,turnSeconds:duration,players:[{userId,displayName}]});
       if(room.players.some(p=>p.userId===userId))return room;
       room.players.push({userId,displayName});
       if(room.players.length===4){
         room.queueKey=undefined;
         const rules=getRules(room.mode);
-        rules.initMatch(room);
-        rules.initRound(room);
+        rules.initMatch(room, ruleConfig);
+        rules.initRound(room, ruleConfig);
         resetClock(room);
       }
       return await room.save();

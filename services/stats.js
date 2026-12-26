@@ -1,5 +1,6 @@
 const Game=require('../models/game');
 const User=require('../models/user');
+const {catalog}=require('./catalog');
 
 const finished={mode:'cutthroat',status:'completed',matchWinnerUserId:{$type:'string',$ne:''}};
 
@@ -7,13 +8,13 @@ function record(){
   return {games:0,wins:0,losses:0,winRate:0,roundsWon:0,streak:0,bestStreak:0};
 }
 
-async function history(id){
+async function history(id,blitzSeconds){
   const modes=Object.fromEntries(['all','quick','blitz','solo','private2','private3','private4'].map(key=>[key,record()]));
   const games=Game.find({...finished,'players.userId':id})
     .select('players.userId players.wins matchWinnerUserId quick practice turnSeconds')
     .sort({lastMoveAt:1,_id:1}).lean().cursor();
   for await(const game of games){
-    const mode=game.practice?'solo':game.quick?(game.turnSeconds===60?'blitz':'quick'):'private'+game.players.length;
+    const mode=game.practice?'solo':game.quick?(game.turnSeconds===blitzSeconds?'blitz':'quick'):'private'+game.players.length;
     const won=game.matchWinnerUserId===id;
     const rounds=game.players.find(p=>p.userId===id).wins||0;
     for(const row of [modes.all,modes[mode]].filter(Boolean)){
@@ -29,7 +30,7 @@ async function history(id){
   return modes;
 }
 
-async function leaderboard(id){
+async function leaderboard(id,limit){
   const rows=await Game.aggregate([
     {$match:{...finished,quick:true,practice:{$ne:true}}},
     {$unwind:'$players'},
@@ -47,17 +48,18 @@ async function leaderboard(id){
     const prev=rows[i-1];
     if(!prev || prev.wins!==row.wins || (row.wins && prev.games!==row.games))place=i+1;
     const entry={place,name:row.name,wins:row.wins,games:row.games};
-    if(i<5)leaders.push(entry);
+    if(i<limit)leaders.push(entry);
     if(row._id===id)rank=entry;
-    if(rank && leaders.length===5)break;
+    if(rank && leaders.length===limit)break;
   }
   return {rank,leaders};
 }
 
 module.exports=async function stats(req,res){
   try{
-    const [modes,board]=await Promise.all([history(req.userId),leaderboard(req.userId)]);
-    res.set('Cache-Control','no-store').json({modes,...board});
+    const {rules}=await catalog();
+    const [modes,board]=await Promise.all([history(req.userId,rules.blitzSeconds),leaderboard(req.userId,rules.leaderboardLimit)]);
+    res.set('Cache-Control','no-store').json({modes,...board,leaderboardLimit:rules.leaderboardLimit});
   }catch(error){
     console.error('Profile stats failed',error.message);
     res.status(500).json({error:'Unable to load stats.'});

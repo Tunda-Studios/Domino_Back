@@ -4,9 +4,34 @@ const Settings=mongoose.model('DominoSettings',new mongoose.Schema({
   _id:String,dailyCoins:{type:[Number],default:undefined},roundReward:Number,winBonus:Number,bots:[String],
   themes:[mongoose.Schema.Types.Mixed],effects:[mongoose.Schema.Types.Mixed],
   wardrobe:{type:mongoose.Schema.Types.Mixed,default:undefined},
-  rubyPacks:{type:[mongoose.Schema.Types.Mixed],default:undefined}
+  rubyPacks:{type:[mongoose.Schema.Types.Mixed],default:undefined},
+  rules:{type:mongoose.Schema.Types.Mixed,default:undefined},
+  moderation:{type:mongoose.Schema.Types.Mixed,default:undefined}
 },{collection:'domino_settings'}));
 const valid=n=>Number.isSafeInteger(n)&&n>=0&&n<=1000000;
+const nonEmpty=s=>typeof s==='string'&&s.trim().length>0;
+async function backfillSection(c,field){
+  const def=defaults[field];
+  if(c[field]===undefined){
+    const updated=await Settings.findOneAndUpdate({_id:'shop',[field]:{$exists:false}},
+      {$set:{[field]:def}},{new:true}).lean();
+    c[field]=(updated||await Settings.findById('shop').lean())[field];
+    return;
+  }
+  if(c[field] && typeof c[field]==='object' && !Array.isArray(c[field])){
+    const filter={_id:'shop'}, set={};
+    for(const key of Object.keys(def)){
+      if(c[field][key]===undefined){
+        filter[`${field}.${key}`]={$exists:false};
+        set[`${field}.${key}`]=def[key];
+      }
+    }
+    if(Object.keys(set).length){
+      const updated=await Settings.findOneAndUpdate(filter,{$set:set},{new:true}).lean();
+      c[field]=(updated||await Settings.findById('shop').lean())[field];
+    }
+  }
+}
 async function backfill(c){
   if(c.dailyCoins===undefined){
     const updated=await Settings.findOneAndUpdate({_id:'shop',dailyCoins:{$exists:false}},
@@ -18,16 +43,27 @@ async function backfill(c){
       {$push:{effects:{$each:defaults.effects.slice(3)}}},{new:true}).lean();
     c.effects=(updated||await Settings.findById('shop').lean()).effects;
   }
-  if(c.wardrobe===undefined){
-    const updated=await Settings.findOneAndUpdate({_id:'shop',wardrobe:{$exists:false}},
-      {$set:{wardrobe:defaults.wardrobe}},{new:true}).lean();
-    c.wardrobe=(updated||await Settings.findById('shop').lean()).wardrobe;
+  if(Array.isArray(c.effects)){
+    const filter={_id:'shop'}, set={};
+    for(let i=0;i<Math.min(c.effects.length,defaults.effects.length);i++){
+      if(c.effects[i] && c.effects[i].subtitle===undefined && defaults.effects[i].subtitle!==undefined){
+        filter[`effects.${i}.subtitle`]={$exists:false};
+        set[`effects.${i}.subtitle`]=defaults.effects[i].subtitle;
+      }
+    }
+    if(Object.keys(set).length){
+      const updated=await Settings.findOneAndUpdate(filter,{$set:set},{new:true}).lean();
+      c.effects=(updated||await Settings.findById('shop').lean()).effects;
+    }
   }
+  await backfillSection(c,'wardrobe');
   if(c.rubyPacks===undefined){
     const updated=await Settings.findOneAndUpdate({_id:'shop',rubyPacks:{$exists:false}},
       {$set:{rubyPacks:defaults.rubyPacks}},{new:true}).lean();
     c.rubyPacks=(updated||await Settings.findById('shop').lean()).rubyPacks;
   }
+  await backfillSection(c,'rules');
+  await backfillSection(c,'moderation');
   return c;
 }
 async function catalog(){
@@ -41,22 +77,55 @@ async function catalog(){
     if(!Array.isArray(list)||list.length!==defaults[kind].length || !list[0].enabled || list[0].currency!=='free')
       throw Error('Invalid default artwork');
     for(const entry of list) {
-      if(!entry || typeof entry.enabled!=='boolean' || typeof entry.name!=='string' || !entry.name.trim() ||
+      if(!entry || typeof entry.enabled!=='boolean' || !nonEmpty(entry.name) ||
+        (kind==='effects' && !nonEmpty(entry.subtitle)) ||
         !valid(entry.price) || !['free','Coins','Rubies'].includes(entry.currency) ||
         (entry.price===0)!==(entry.currency==='free')) throw Error('Invalid shop entry');
     }
   }
-  if(!c.wardrobe || !['Coins','Rubies'].includes(c.wardrobe.currency) ||
-    !Array.isArray(c.wardrobe.prices) || c.wardrobe.prices.length!==4 ||
-    !c.wardrobe.prices.every(n=>valid(n)&&n>0)) throw Error('Invalid wardrobe pricing');
+  const w=c.wardrobe;
+  if(!w || !['Coins','Rubies'].includes(w.currency) ||
+    !Array.isArray(w.prices) || w.prices.length!==4 || !w.prices.every(n=>valid(n)&&n>0) ||
+    !Array.isArray(w.features) || w.features.length!==10 || !w.features.every(nonEmpty) ||
+    !Array.isArray(w.nations) || w.nations.length<2 || !w.nations.every(nonEmpty) ||
+    !Array.isArray(w.choices) || w.choices.length!==10 ||
+    !w.choices.every((list,i)=>Array.isArray(list)&&list.length>=1&&(i<6||list.length===w.nations.length)&&list.every(nonEmpty)) ||
+    !Array.isArray(w.defaultLook) || w.defaultLook.length!==10 ||
+    !w.defaultLook.every((v,i)=>Number.isInteger(v)&&v>=0&&v<w.choices[i].length))
+    throw Error('Invalid wardrobe configuration');
   if(!Array.isArray(c.rubyPacks) || !c.rubyPacks.length) throw Error('Invalid ruby packs');
   const seenPacks=new Set();
   for(const pack of c.rubyPacks){
-    if(!pack || typeof pack.id!=='string' || !pack.id.trim() || seenPacks.has(pack.id) ||
+    if(!pack || !nonEmpty(pack.id) || seenPacks.has(pack.id) ||
       typeof pack.enabled!=='boolean' || !valid(pack.amount) || pack.amount<=0)
       throw Error('Invalid ruby pack entry');
     seenPacks.add(pack.id);
   }
+  const r=c.rules;
+  if(!r || typeof r!=='object' ||
+    !Number.isSafeInteger(r.targetWins) || r.targetWins<1 || r.targetWins>100 ||
+    !Number.isSafeInteger(r.handSize) || r.handSize<1 || r.handSize>28 ||
+    !Number.isSafeInteger(r.maxPip) || r.maxPip<1 || r.maxPip>12 ||
+    !valid(r.quickSeconds) || r.quickSeconds<1 ||
+    !valid(r.blitzSeconds) || r.blitzSeconds<1 ||
+    !Array.isArray(r.privateTimers) || !r.privateTimers.length ||
+    !r.privateTimers.every(n=>valid(n)&&n>0) || new Set(r.privateTimers).size!==r.privateTimers.length ||
+    !Array.isArray(r.seatOptions) || !r.seatOptions.length ||
+    !r.seatOptions.every(n=>Number.isSafeInteger(n)&&n>=2&&n<=c.bots.length+1) ||
+    new Set(r.seatOptions).size!==r.seatOptions.length ||
+    ((r.maxPip+1)*(r.maxPip+2))/2 < Math.max(...r.seatOptions)*r.handSize ||
+    !Number.isSafeInteger(r.leaderboardLimit) || r.leaderboardLimit<1 || r.leaderboardLimit>100)
+    throw Error('Invalid rules configuration');
+  const m=c.moderation;
+  if(!m || typeof m!=='object' ||
+    !Array.isArray(m.blockedWords) || !m.blockedWords.every(nonEmpty) ||
+    !Number.isSafeInteger(m.maxMessageLength) || m.maxMessageLength<1 || m.maxMessageLength>2000 ||
+    !Number.isSafeInteger(m.maxHistory) || m.maxHistory<1 || m.maxHistory>500 ||
+    !Number.isSafeInteger(m.maxReportReasonLength) || m.maxReportReasonLength<1 || m.maxReportReasonLength>2000 ||
+    !Number.isSafeInteger(m.reportSnapshotSize) || m.reportSnapshotSize<0 || m.reportSnapshotSize>500 ||
+    !Number.isSafeInteger(m.reportRateLimit) || m.reportRateLimit<1 || m.reportRateLimit>100 ||
+    !Number.isSafeInteger(m.reportWindowMs) || m.reportWindowMs<1000 || m.reportWindowMs>86400000)
+    throw Error('Invalid moderation configuration');
   return c;
 }
 // Old games predate per-round accounting. Preserve the rates they originally used.

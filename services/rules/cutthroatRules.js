@@ -1,6 +1,8 @@
 const rules = require('../gameRules');
 
-const Max_PIP = 6;
+const DEFAULT_MAX_PIP = 6;
+const DEFAULT_HAND_SIZE = 7;
+const DEFAULT_TARGET_WINS = 6;
 const toTile = ([left,right]) => ({left,right});
 
 function fits(game, tile, end) {
@@ -22,8 +24,8 @@ function pick(game, player) {
 
 module.exports = {
   pick,
-   initMatch(game) {
-    game.targetWins = 6;                 // play to 6
+  initMatch(game, ruleConfig) {
+    game.targetWins = ruleConfig?.targetWins ?? DEFAULT_TARGET_WINS;
     game.roundNumber = 0;
     game.lastRoundWinnerUserId = undefined;
     game.matchWinnerUserId = undefined;
@@ -34,9 +36,10 @@ module.exports = {
 //Round Setup 
 
  // Each time a new round starts
-  initRound(game) {
-    const deck = rules.shuffle(rules.createDeck(Max_PIP));
-    const handSize = rules.defaultHandSize('cutthroat');
+  initRound(game, ruleConfig) {
+    const maxPip = ruleConfig?.maxPip ?? DEFAULT_MAX_PIP;
+    const handSize = ruleConfig?.handSize ?? rules.defaultHandSize('cutthroat') ?? DEFAULT_HAND_SIZE;
+    const deck = rules.shuffle(rules.createDeck(maxPip));
     const { hands, boneyard } = rules.deal(deck, game.players.length, handSize);
 
     game.players.forEach((p, i) => {
@@ -54,10 +57,12 @@ module.exports = {
     if(game.lastRoundWinnerUserId){
       game.currentTurnIndex=game.players.findIndex(p=>p.userId===game.lastRoundWinnerUserId);
     }else{
+      const pipBase=maxPip+1;
+      const doubleBase=Math.max(100,2*pipBase*pipBase);
       let best=-1;
       game.players.forEach((p,i)=>{
         for(const t of p.hand){
-          const rank=t.left===t.right?100+t.left:7*(t.left+t.right)+t.right;
+          const rank=t.left===t.right?doubleBase+t.left:pipBase*(t.left+t.right)+t.right;
           if(rank<=best)continue;
           best=rank;
           game.currentTurnIndex=i;

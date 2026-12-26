@@ -1,23 +1,8 @@
 const router = require('express').Router();
-//const optionalAuth = require('../middleware/optionalAuth');
 const gameService = require('../services/gameService');
 const Game = require('../models/game');
 const gameEvents = require("../events/gameEvents");
 const notifyTurn  = require('../helpers/notifs');
-
-//router.use(optionalAuth);
-
-// stub – later you can hook into FCM / OneSignal
-async function sendTurnNotification(userId, game) {
-  console.log(` [NOTIFY] It is now user ${userId}'s turn in game ${game._id}`);
-  // TODO: integrate with FCM / OneSignal / email / whatever
-}
-
-// DEBUG: quick test route GET /api/ping
-router.get('/ping', (req, res) => {
-  console.log('in /api/ping, req.userId =', req.userId);
-  res.json({ ok: true, userId: req.userId || null });
-});
 
 router.use((req,res,next) => {
   if (!req.userId) return res.status(401).json({error:'Missing x-user-id'});
@@ -74,7 +59,7 @@ async function view(game,userId) {
 }
 
 router.post('/quick',async(req,res)=>{
-  const game=await gameService.quickMatch(req.userId,req.profile?.displayName||req.body?.displayName||'Guest',null,req.body?.turnSeconds===60?60:300);
+  const game=await gameService.quickMatch(req.userId,req.profile?.displayName||req.body?.displayName||'Guest',null,req.body?.turnSeconds);
   gameEvents.emit('update',game);
   res.json(await view(game,req.userId));
 });
@@ -95,8 +80,12 @@ router.post('/games/:id/leave',async(req,res)=>{
 });
 
 router.post('/practice', async (req,res) => {
-  const game = await gameService.practice(req.userId,req.profile?.displayName,req.body?.maxPlayers??4);
-  res.json(await view(game,req.userId));
+  try {
+    const game = await gameService.practice(req.userId,req.profile?.displayName,req.body?.maxPlayers??4);
+    res.json(await view(game,req.userId));
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
 });
 
 router.post('/games', async (req, res) => {
@@ -119,10 +108,7 @@ router.post('/games', async (req, res) => {
 
 // LIST games -> GET /api/games
 router.get('/games', async (req, res) => {
-   console.log("User ID:", req.userId);
   try {
-
-   
     const games = await Game.find({ 'players.userId': req.userId })
       .sort({ updatedAt: -1 })
       .limit(50);
@@ -181,10 +167,6 @@ router.post('/games/:id/move', async (req, res) => {
   catch (e) {
     res.status(400).json({ error: e.message });
   }
-});
-
-router.get('/a', async (req, res) => {
-   res.send("game route reach");
 });
 
 // GET /api/games/inbox

@@ -6,13 +6,13 @@ const PORT=3022; // Keep the older practice server available during the upgrade.
 
 async function ready() {
   try {
-    const res = await fetch('http://127.0.0.1:'+PORT+'/test-db',{signal:AbortSignal.timeout(1500)});
-    return (await res.json()).mongoStatus === 'connected';
+    const res = await fetch('http://127.0.0.1:'+PORT+'/health',{signal:AbortSignal.timeout(1500)});
+    return res.ok && (await res.json()).mongoStatus === 'connected';
   } catch { return false; }
 }
 
 async function launch() {
-  const exe = path.resolve(__dirname,'../../PlayDominoBlitz/Domino.exe');
+  const exe = path.resolve(__dirname,'../../PlayDominoSignIn/Domino.exe');
   if (!existsSync(exe)) throw new Error('Connected Windows build is missing.');
   if (!await ready()) {
     console.log('Waiting for Dominos Cut-Throat and MongoDB...');

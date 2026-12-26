@@ -17,7 +17,6 @@ const mongoose = require('mongoose');
 
 const gameRouter = require('./routes/game');
 const Game = require('./models/game'); // Added import for Game model
-const { type } = require('os');
 
 app.disable('x-powered-by');
 app.use((req, res, next) => {
@@ -44,26 +43,6 @@ app.get('/health', (req, res) => {
   const ready = mongoose.connection.readyState === 1;
   res.status(ready ? 200 : 503).json({ ok: ready, mongoStatus: ready ? 'connected' : 'disconnected' });
 });
-
-if (process.env.NODE_ENV !== 'production') {
-  app.get("/test-db", async (req, res) => {
-    try {
-      const status = mongoose.connection.readyState === 1 ? "connected" : "disconnected";
-      res.json({ mongoStatus: status });
-    } catch (err) {
-      res.json({ mongoStatus: "error", error: err.message });
-    }
-  });
-
-  app.get('/debug/mongo', (req, res) => {
-    const conn = mongoose.connection;
-    res.json({
-      host: conn.host,
-      port: conn.port,
-      dbName: conn.name
-    });
-  });
-}
 
 //create http server + websockets
 const server = http.createServer(app);

@@ -54,30 +54,35 @@
   "effects": [
     {
       "name": "Gold Rush",
+      "subtitle": "Sky dive",
       "enabled": true,
       "price": 0,
       "currency": "free"
     },
     {
       "name": "Voltage",
+      "subtitle": "Lightning strike",
       "enabled": true,
       "price": 30,
       "currency": "Coins"
     },
     {
       "name": "Meteor",
+      "subtitle": "Comet drop",
       "enabled": true,
       "price": 60,
       "currency": "Rubies"
     },
     {
       "name": "Super Slam",
+      "subtitle": "Table break",
       "enabled": true,
       "price": 0,
       "currency": "free"
     },
     {
       "name": "Raise the Roof",
+      "subtitle": "Raise the Roof",
       "enabled": true,
       "price": 0,
       "currency": "free"
@@ -85,7 +90,37 @@
   ],
   "wardrobe": {
     "currency": "Coins",
-    "prices": [10, 15, 15, 10]
+    "prices": [10, 15, 15, 10],
+    "features": [
+      "Skin tone",
+      "Hair",
+      "Hair color",
+      "Eyes",
+      "Facial hair",
+      "Glasses",
+      "Hat",
+      "Shirt",
+      "Pants",
+      "Shoes"
+    ],
+    "nations": [
+      "Classic",
+      "Barbados",
+      "Jamaica"
+    ],
+    "choices": [
+      ["Espresso", "Walnut", "Bronze", "Honey", "Sand", "Peach"],
+      ["Bald", "Short", "Curls", "Side part", "Locs", "Puffs"],
+      ["Black", "Brown", "Auburn", "Blond", "Silver"],
+      ["Brown", "Hazel", "Green", "Blue"],
+      ["None", "Mustache", "Beard"],
+      ["None", "Round", "Shades"],
+      ["No hat", "Barbados", "Jamaica"],
+      ["Classic", "Barbados", "Jamaica"],
+      ["Classic", "Barbados", "Jamaica"],
+      ["Classic", "Barbados", "Jamaica"]
+    ],
+    "defaultLook": [2, 2, 0, 0, 0, 0, 0, 0, 0, 0]
   },
   "rubyPacks": [
     {
@@ -93,5 +128,78 @@
       "amount": 60,
       "enabled": true
     }
-  ]
+  ],
+  "rules": {
+    "targetWins": 6,
+    "handSize": 7,
+    "maxPip": 6,
+    "quickSeconds": 300,
+    "blitzSeconds": 60,
+    "privateTimers": [86400, 3600, 300, 60],
+    "seatOptions": [2, 3, 4],
+    "leaderboardLimit": 5
+  },
+  "moderation": {
+    "blockedWords": [
+      "ass",
+      "asshole",
+      "assholes",
+      "bastard",
+      "bastards",
+      "bitch",
+      "bitches",
+      "bitching",
+      "bullshit",
+      "cock",
+      "cocks",
+      "cunt",
+      "cunts",
+      "damn",
+      "damned",
+      "dick",
+      "dicks",
+      "douchebag",
+      "douchebags",
+      "fag",
+      "fags",
+      "faggot",
+      "faggots",
+      "fuck",
+      "fucks",
+      "fucked",
+      "fucking",
+      "fucker",
+      "fuckers",
+      "motherfuck",
+      "motherfucker",
+      "motherfuckers",
+      "motherfucking",
+      "nigga",
+      "niggas",
+      "nigger",
+      "niggers",
+      "piss",
+      "pissed",
+      "pissing",
+      "pussy",
+      "shit",
+      "shitty",
+      "shits",
+      "shitting",
+      "shithead",
+      "shitheads",
+      "slut",
+      "sluts",
+      "twat",
+      "twats",
+      "whore",
+      "whores"
+    ],
+    "maxMessageLength": 160,
+    "maxHistory": 50,
+    "maxReportReasonLength": 200,
+    "reportSnapshotSize": 20,
+    "reportRateLimit": 3,
+    "reportWindowMs": 300000
+  }
 }
