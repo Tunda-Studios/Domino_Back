@@ -80,6 +80,6 @@ gameEvents.on('update',game => {
 });
 
 // Start the server
-server.listen(port, process.env.HOST || '127.0.0.1', () => {
+server.listen(port, process.env.HOST || (process.env.WEBSITE_SITE_NAME ? '0.0.0.0' : '127.0.0.1'), () => {
   console.log(` HTTP + WS running on port ${port}`);
 });
