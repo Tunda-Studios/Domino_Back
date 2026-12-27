@@ -14,7 +14,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  AZURE_WEBAPP_NAME: Dominos
+  AZURE_WEBAPP_NAME: Dominos-ca
+  AZURE_WEBAPP_URL: https://dominos-ca-btbbdgaxfuaugabe.canadacentral-01.azurewebsites.net
   NODE_VERSION: "24.x"
 
 jobs:
@@ -26,7 +27,7 @@ jobs:
       id-token: write
     environment:
       name: production
-      url: https://dominos-fsejhubxc4dpawdr.westus3-01.azurewebsites.net
+      url: ${{ env.AZURE_WEBAPP_URL }}
 
     steps:
       - name: Check Azure login configuration
@@ -89,4 +90,4 @@ jobs:
           package: release.zip
 
       - name: Verify deployment
-        run: curl --fail --retry 8 --retry-delay 15 --retry-all-errors "${{ vars.BACKEND_URL || 'https://dominos-fsejhubxc4dpawdr.westus3-01.azurewebsites.net' }}/health"
+        run: curl --fail --retry 8 --retry-delay 15 --retry-all-errors "$AZURE_WEBAPP_URL/health"

@@ -8,4 +8,4 @@
 - `models/user.js` stores profiles, cloud `preferences`, `pushTokens`, moderation fields (`mutedUntil`/`bannedUntil`) and authentication fields.
 - `models/walletTransaction.js` records immutable Coin and Ruby credits and debits (daily claims, shop purchases, wardrobe outfits, and store redemptions).
 - `models/report.js` stores player/chat moderation reports with chat snapshots.
-- `.github/workflows/deploy.yml` builds and deploys the Node 24 backend package to Azure App Service (`Dominos`) and verifies `/health`.
+- `.github/workflows/deploy.yml` builds and deploys the Node 24 backend package to Azure App Service (`Dominos-ca`, Canada Central) and verifies `/health` at `AZURE_WEBAPP_URL`.
