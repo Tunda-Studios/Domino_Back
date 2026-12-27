@@ -124,8 +124,33 @@
   },
   "rubyPacks": [
     {
+      "id": "domino_rubies_30",
+      "amount": 30,
+      "enabled": true
+    },
+    {
       "id": "domino_rubies_60",
       "amount": 60,
+      "enabled": true
+    },
+    {
+      "id": "domino_rubies_150",
+      "amount": 150,
+      "enabled": true
+    },
+    {
+      "id": "domino_rubies_350",
+      "amount": 350,
+      "enabled": true
+    },
+    {
+      "id": "domino_rubies_800",
+      "amount": 800,
+      "enabled": true
+    },
+    {
+      "id": "domino_rubies_2200",
+      "amount": 2200,
       "enabled": true
     }
   ],
