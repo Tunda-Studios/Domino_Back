@@ -1,5 +1,17 @@
 # Domino cosmetics and mobile checkout
 
+## Optional AdMob rewards
+
+Set `ADMOB_PUBLISHER_ID` to the AdMob publisher ID (`pub-` followed by 16 digits). Verify that the developer website listed in each store serves `/app-ads.txt` at its root. If the website and backend have different hosts, publish the same seller line on the website. The backend returns 404 until the publisher ID is configured.
+
+Set `ADMOB_REWARDED_AD_UNITS` to the comma-separated full Android and iOS rewarded unit IDs (`ca-app-pub-…/…`). For each unit configure 15 Coins and set the [AdMob server-side verification URL](https://developers.google.com/admob/unity/ssv) to the HTTPS backend origin followed by `/api/webhooks/admob`. Leave the variable unset to disable new tickets and credits. Google sample units are preview-only.
+
+In the [AdMob verification tool](https://support.google.com/admob/answer/9603226), set the optional test custom data to `domino-ssv-test`. A valid Google signature returns HTTP 200 without reading or changing a wallet. Leave the test user ID blank.
+
+Signed-in clients request a ticket with `POST /api/finishers/rewarded` and send it as SSV custom data. A pending ticket expires after 15 minutes or at midnight UTC, whichever comes first. Repeated requests reuse an outstanding ticket. Poll `GET /api/finishers/rewarded?ticket=…` and refresh the inventory after credit. Only a valid Google callback can award Coins, up to five credits per account per UTC day.
+
+Run `node --test .agents/test-rewarded.cjs` for signature checks. Set `DOMINO_TEST_MONGO_PORT` to a disposable loopback MongoDB port to include HTTP and wallet integration tests. The test creates and drops a random test database and uses synthetic signing keys.
+
 ## Run locally
 
 Run `PlayDomino.cmd` on Windows from the backend checkout with Node.js installed. It uses the Windows build at `../../PlayDominoSignIn/Domino.exe` and starts the local service if needed. For a source checkout, run `npm install` in the backend and set MONGO_CONN_URL and PORT=3022 in the ignored .env. Start with `npm start`. Open DominoTableScene in Unity 6.6.7 and press Play. Use Shop to preview a hand and board, or FX to watch a finishing move. Review the price before confirming or cancel to keep your balance. Real-money Ruby purchases are disabled on Windows and in the Unity Editor.
@@ -28,7 +40,9 @@ After login, Home shows the seven daily Coin amounts. Select Claim to collect on
 
 ## Initial balances and prices
 
-The server counts 10 Coins per finished practice or live Cutthroat round plus 15 for a win. Coins can unlock Voltage (30) and Jade (40). Previous gameplay rewards and spending count as Coins. Gold Rush and the original five tile themes are included. Meteor and Crimson each cost 60 Rubies. Previews cost nothing. The server accepts a product ID and amount only from its own catalog. No conversion from Coins to Rubies exists.
+The default reward is 5 Coins per finished practice or live Cutthroat round plus 20 for winning the round. With wins alone, clothing takes 3–4 rounds per piece (75 or 100 Coins). Gold Spark and Voltage Arc take 10 and 16 wins (250 and 400 Coins), and Voltage takes 20 (500 Coins). Mango, Jade, Coral, Mahogany and Obsidian cost 200, 350, 500, 750 and 1,100 Coins. Free items, Ruby prices and pack amounts stay the same.
+
+On first catalog access the backend upgrades unversioned and version 1 settings to `coinEconomyVersion: 2`. It updates the old 10/15 reward pair together and changes matching default Coin prices only. Custom prices, renamed listings, earned balances, ownership and spending carry over. Set the version to 2 before rollout to keep a complete legacy price list unchanged. To test on a disposable loopback MongoDB server, set `DOMINO_TEST_MONGO_PORT` and run `node --test .agents/test-economy.cjs`.
 
 ## Mobile setup before testing
 

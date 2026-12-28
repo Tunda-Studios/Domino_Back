@@ -1,7 +1,7 @@
 const mongoose=require('mongoose');
 const defaults=require('../catalog.seed.json');
 const Settings=mongoose.model('DominoSettings',new mongoose.Schema({
-  _id:String,dailyCoins:{type:[Number],default:undefined},roundReward:Number,winBonus:Number,bots:[String],
+  _id:String,coinEconomyVersion:Number,dailyCoins:{type:[Number],default:undefined},roundReward:Number,winBonus:Number,bots:[String],
   themes:[mongoose.Schema.Types.Mixed],effects:[mongoose.Schema.Types.Mixed],
   placements:{type:[mongoose.Schema.Types.Mixed],default:undefined},
   wardrobe:{type:mongoose.Schema.Types.Mixed,default:undefined},
@@ -78,9 +78,46 @@ async function backfill(c){
   await backfillSection(c,'moderation');
   return c;
 }
+// Apply the first Coin rebalance once. Compare the fields we observed so an
+// operator edit between the read and write cannot be overwritten.
+async function upgradeCoins(c){
+  if(c.coinEconomyVersion!==undefined && c.coinEconomyVersion!==1) return c;
+  const filter={_id:'shop',coinEconomyVersion:c.coinEconomyVersion??{$exists:false}};
+  const set={coinEconomyVersion:2};
+  if(c.roundReward===10 && c.winBonus===15){
+    Object.assign(filter,{roundReward:10,winBonus:15});
+    Object.assign(set,{roundReward:defaults.roundReward,winBonus:defaults.winBonus});
+  }
+  const oldPrices={
+    themes:{5:40,7:35,8:50,9:65,10:90},
+    effects:{1:30},
+    placements:{1:20,2:35}
+  };
+  for(const [kind,prices] of Object.entries(oldPrices)){
+    for(const [id,oldPrice] of Object.entries(prices)){
+      const current=c[kind]?.[id], target=defaults[kind][id];
+      if(current?.currency!=='Coins' || current.price!==oldPrice || current.name!==target.name) continue;
+      const path=`${kind}.${id}`;
+      filter[path+'.name']=current.name;
+      filter[path+'.currency']='Coins';
+      filter[path+'.price']=oldPrice;
+      set[path+'.price']=target.price;
+    }
+  }
+  if(c.wardrobe?.currency==='Coins' && Array.isArray(c.wardrobe.prices)){
+    [10,15,15,10].forEach((oldPrice,i)=>{
+      if(c.wardrobe.prices[i]!==oldPrice) return;
+      filter['wardrobe.currency']='Coins';
+      filter['wardrobe.prices.'+i]=oldPrice;
+      set['wardrobe.prices.'+i]=defaults.wardrobe.prices[i];
+    });
+  }
+  return await Settings.findOneAndUpdate(filter,{$set:set},{new:true}).lean() ||
+    await Settings.findById('shop').lean();
+}
 async function catalog(){
-  const c=await backfill(await Settings.findById('shop').lean() || await Settings.findOneAndUpdate(
-    {_id:'shop'},{$setOnInsert:defaults},{upsert:true,new:true}).lean());
+  const c=await upgradeCoins(await backfill(await Settings.findById('shop').lean() || await Settings.findOneAndUpdate(
+    {_id:'shop'},{$setOnInsert:defaults},{upsert:true,new:true}).lean()));
   if(!Array.isArray(c.dailyCoins)||c.dailyCoins.length!==7||!c.dailyCoins.every(n=>valid(n)&&n>0))
     throw Error('Invalid daily sign-in schedule');
   if(!valid(c.roundReward)||!valid(c.winBonus)||c.bots.length!==3) throw Error('Invalid rewards or practice seats');

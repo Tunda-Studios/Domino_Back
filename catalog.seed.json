@@ -1,7 +1,8 @@
 {
   "dailyCoins": [5, 5, 10, 10, 15, 15, 25],
-  "roundReward": 10,
-  "winBonus": 15,
+  "coinEconomyVersion": 2,
+  "roundReward": 5,
+  "winBonus": 20,
   "bots": [
     "Maya",
     "Leo",
@@ -41,7 +42,7 @@
     {
       "name": "Jade",
       "enabled": true,
-      "price": 40,
+      "price": 350,
       "currency": "Coins"
     },
     {
@@ -53,25 +54,25 @@
     {
       "name": "Mango",
       "enabled": true,
-      "price": 35,
+      "price": 200,
       "currency": "Coins"
     },
     {
       "name": "Coral",
       "enabled": true,
-      "price": 50,
+      "price": 500,
       "currency": "Coins"
     },
     {
       "name": "Mahogany",
       "enabled": true,
-      "price": 65,
+      "price": 750,
       "currency": "Coins"
     },
     {
       "name": "Obsidian",
       "enabled": true,
-      "price": 90,
+      "price": 1100,
       "currency": "Coins"
     },
     {
@@ -105,7 +106,7 @@
       "name": "Voltage",
       "subtitle": "Lightning strike",
       "enabled": true,
-      "price": 30,
+      "price": 500,
       "currency": "Coins"
     },
     {
@@ -142,14 +143,14 @@
       "name": "Gold Spark",
       "subtitle": "Golden burst",
       "enabled": true,
-      "price": 20,
+      "price": 250,
       "currency": "Coins"
     },
     {
       "name": "Voltage Arc",
       "subtitle": "Electric crackle",
       "enabled": true,
-      "price": 35,
+      "price": 400,
       "currency": "Coins"
     },
     {
@@ -162,7 +163,7 @@
   ],
   "wardrobe": {
     "currency": "Coins",
-    "prices": [10, 15, 15, 10],
+    "prices": [75, 100, 100, 75],
     "features": [
       "Skin tone",
       "Hair",

@@ -9,6 +9,10 @@ const billing = require('../services/storeBilling');
 const inventory = new mongoose.Schema({
   _id: String,
   dailyTotal:{type:Number,default:0},
+  rewardDay:Number,
+  rewardTickets:{type:[new mongoose.Schema({
+    ticket:String, expires:Number, receipt:String
+  },{_id:false})],default:undefined},
   claimDay:Number, claimIndex:Number, claimAmount:Number,
   character:{type:[Number],default:undefined},
   clothing:{type:[Number],default:[]},
@@ -23,7 +27,11 @@ const inventory = new mongoose.Schema({
   receipts: {type:[String],default:undefined}
 });
 inventory.index({receipts:1},{unique:true,sparse:true});
+inventory.index({'rewardTickets.ticket':1},{unique:true,sparse:true});
 const Inventory = mongoose.model('FinisherInventory',inventory);
+const rewarded = require('../services/rewardedAds');
+router.get('/rewarded',rewarded.status);
+router.post('/rewarded',rewarded.issue);
 const {catalog,prior}=require('../services/catalog');
 const free=list=>list.flatMap((entry,i)=>entry.currency==='free'?[i]:[]);
 const union=(a,b)=>[...new Set([...a,...(b||[])])];

@@ -1,7 +1,7 @@
 // Look indices: complexion, hairstyle, hair colour, eyes, facial hair, glasses,
 // then hat, shirt, pants and shoes. Apparel codes: 0 classic, 1..paidNations paid styles.
 const defaultSizes=[6,6,5,4,3,3,3,3,3,3];
-const prices=[10,15,15,10];
+const prices=require('../catalog.seed.json').wardrobe.prices;
 function quote(look,owned=[],config=null){
   const sizes=Array.isArray(config?.choices) && config.choices.length===10 &&
     config.choices.every(list=>Array.isArray(list) && list.length>0)

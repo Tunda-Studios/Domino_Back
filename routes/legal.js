@@ -4,6 +4,11 @@ const User = require('../models/user');
 const auth = require('./auth');
 
 const router = express.Router();
+router.get('/app-ads.txt',(req,res)=>{
+  const publisher=process.env.ADMOB_PUBLISHER_ID?.trim();
+  if(!/^pub-\d{16}$/.test(publisher)) return res.sendStatus(404);
+  res.type('text/plain').send(`google.com, ${publisher}, DIRECT, f08c47fec0942fa0\n`);
+});
 const attempts = new Map();
 
 function limit(req, res, next) {
@@ -70,9 +75,12 @@ router.get('/privacy', (req, res) => {
   <li><strong>Live room chat &amp; safety reports:</strong> recent messages in multiplayer rooms (capped at the last 50 messages per room) and abuse reports submitted by players.</li>
   <li><strong>Purchase verification:</strong> hashed Google Play or Apple App Store transaction identifiers used to prevent duplicate credits and process refunds. We never collect or store payment card numbers.</li>
   <li><strong>Push tokens (optional):</strong> device notification tokens if you enable turn alerts on mobile.</li>
+  <li><strong>Optional rewarded ads:</strong> Google AdMob may process your IP address, device and advertising identifiers, app interactions, and diagnostic data to serve and measure ads and prevent fraud. Google's User Messaging Platform checks your consent status and presents choices where required.</li>
 </ul>
 <h2>2. How We Use Your Data</h2>
-<p>We use this data solely to operate multiplayer matches, sync your collection and stats across devices, verify store purchases, deliver verification/password-reset emails, and enforce fair play and chat safety. We do not sell your personal data or share it with third-party ad networks.</p>
+<p>We use this data to operate multiplayer matches, sync your collection and stats across devices, verify store purchases and ad rewards, deliver verification and password-reset emails, and enforce fair play and chat safety. We do not sell your personal data.</p>
+<p>If you choose to watch an ad for Coins, we send Google a random reward ticket. We check Google's signed completion notice and record the ticket, a hashed transaction identifier and your wallet credit to prevent duplicate rewards. You can play without watching ads.</p>
+<p>Where Google requires privacy options, select <strong>Ad privacy</strong> in Nia's Shop to review your choices. You can also review your device's advertising settings, <a href="https://myadcenter.google.com/">Google My Ad Center</a> and <a href="https://policies.google.com/technologies/partner-sites">how Google uses data from apps</a>.</p>
 <h2>3. Data Deletion</h2>
 <p>You can permanently delete your account and associated personal data at any time inside the app (<strong>Profile &rarr; Delete account</strong>) or online at <a href="/delete-account">/delete-account</a>.</p>
 <h2>4. Contact</h2>
@@ -85,7 +93,7 @@ router.get('/terms', (req, res) => {
 <h2>1. Fair Play &amp; Conduct</h2>
 <p>Respect other players in live rooms and chat. Harassment, hate speech, cheating, exploiting bugs, or automating moves may result in chat muting or account suspension.</p>
 <h2>2. Virtual Currencies &amp; Items</h2>
-<p><strong>Coins</strong> are earned through gameplay and daily sign-in. <strong>Rubies</strong> may be purchased through Google Play or the Apple App Store. Coins, Rubies, themes, outfits, and finishers are licensed virtual items with no cash value and cannot be exchanged for money or transferred between accounts.</p>
+<p><strong>Coins</strong> are earned through gameplay, daily sign-in and optional verified rewarded ads where available. <strong>Rubies</strong> may be purchased through Google Play or the Apple App Store. Coins, Rubies, themes, outfits, and finishers are licensed virtual items with no cash value and cannot be exchanged for money or transferred between accounts.</p>
 <h2>3. Refunds &amp; Billing</h2>
 <p>Mobile purchases are processed by Google Play or Apple under their respective store policies. Refunded or revoked transactions may result in corresponding Ruby balance adjustments.</p>
 <h2>4. Account Termination</h2>

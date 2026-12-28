@@ -1,5 +1,6 @@
 const router = require('express').Router();
 const billing = require('../services/storeBilling');
+router.get('/admob',require('../services/rewardedAds').callback);
 
 // Apple App Store Server Notifications V2 (handles REFUND and REVOKE)
 router.post('/apple', async (req, res) => {
