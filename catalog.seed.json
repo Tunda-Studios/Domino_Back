@@ -48,8 +48,8 @@
     {
       "name": "Crimson",
       "enabled": true,
-      "price": 60,
-      "currency": "Rubies"
+      "price": 70,
+      "currency": "Coins"
     },
     {
       "name": "Mango",
@@ -78,20 +78,20 @@
     {
       "name": "Sapphire",
       "enabled": true,
-      "price": 45,
-      "currency": "Rubies"
+      "price": 60,
+      "currency": "Coins"
     },
     {
       "name": "Emerald",
       "enabled": true,
-      "price": 75,
-      "currency": "Rubies"
+      "price": 85,
+      "currency": "Coins"
     },
     {
       "name": "Royal Gold",
       "enabled": true,
       "price": 120,
-      "currency": "Rubies"
+      "currency": "Coins"
     }
   ],
   "effects": [
@@ -114,7 +114,7 @@
       "subtitle": "Comet drop",
       "enabled": true,
       "price": 60,
-      "currency": "Rubies"
+      "currency": "Coins"
     },
     {
       "name": "Super Slam",
@@ -157,8 +157,8 @@
       "name": "Meteor Pop",
       "subtitle": "Fiery flare",
       "enabled": true,
-      "price": 40,
-      "currency": "Rubies"
+      "price": 50,
+      "currency": "Coins"
     }
   ],
   "wardrobe": {
@@ -199,32 +199,32 @@
     {
       "id": "domino_rubies_30",
       "amount": 30,
-      "enabled": true
+      "enabled": false
     },
     {
       "id": "domino_rubies_60",
       "amount": 60,
-      "enabled": true
+      "enabled": false
     },
     {
       "id": "domino_rubies_150",
       "amount": 150,
-      "enabled": true
+      "enabled": false
     },
     {
       "id": "domino_rubies_350",
       "amount": 350,
-      "enabled": true
+      "enabled": false
     },
     {
       "id": "domino_rubies_800",
       "amount": 800,
-      "enabled": true
+      "enabled": false
     },
     {
       "id": "domino_rubies_2200",
       "amount": 2200,
-      "enabled": true
+      "enabled": false
     }
   ],
   "rules": {

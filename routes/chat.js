@@ -1,4 +1,5 @@
 const router = require('express').Router({mergeParams:true});
+const mongoose = require('mongoose');
 const Game = require('../models/game');
 const User = require('../models/user');
 const Report = require('../models/report');
@@ -18,6 +19,14 @@ function buildBlockedRegex(words){
 function clean(text,blocked){
   const normalized=text.normalize('NFKC').replace(/\p{Cf}/gu,'').replace(/[\s\p{Cc}]+/gu,' ').trim();
   return blocked ? normalized.replace(blocked,'****') : normalized;
+}
+
+function filterBlocked(game,messages,blockedSet){
+  if(!blockedSet || !blockedSet.size) return messages;
+  return messages.filter(m=>{
+    const uid=game.players[m.seat]?.userId;
+    return !uid || !blockedSet.has(uid);
+  });
 }
 
 router.post('/report',async(req,res)=>{
@@ -45,6 +54,51 @@ router.post('/report',async(req,res)=>{
   res.status(201).json({reported:true});
 });
 
+router.post('/block',async(req,res)=>{
+  const id=req.params.id;
+  if(!/^[a-f\d]{24}$/i.test(id))return res.sendStatus(404);
+  const room={_id:id,practice:false,'players.userId':req.userId};
+  const game=await Game.findOne(room,'players.userId players.displayName +chat').lean();
+  if(!game)return res.sendStatus(404);
+  let targetSeat=-1;
+  if(Number.isInteger(req.body?.seat)&&req.body.seat>=0&&req.body.seat<game.players.length){
+    targetSeat=req.body.seat;
+  }else{
+    const history=game.chat||[];
+    for(let i=history.length-1;i>=0;i--){
+      const s=history[i].seat;
+      if(s>=0&&s<game.players.length&&game.players[s]?.userId&&game.players[s].userId!==req.userId){
+        targetSeat=s;
+        break;
+      }
+    }
+    if(targetSeat<0){
+      targetSeat=game.players.findIndex(p=>p.userId&&p.userId!==req.userId);
+    }
+  }
+  const targetUserId=targetSeat>=0?game.players[targetSeat]?.userId:null;
+  if(!targetUserId||targetUserId===req.userId){
+    return res.status(400).json({error:'No other player to block.'});
+  }
+  const [updated]=await Promise.all([
+    User.findByIdAndUpdate(
+      req.userId.slice(5),
+      {$addToSet:{blockedUsers:targetUserId}},
+      {new:true,projection:{blockedUsers:1}}
+    ).lean(),
+    mongoose.connection.collection('friendships').deleteOne({
+      _id:[req.userId,targetUserId].sort().join(':')
+    })
+  ]);
+  res.set('Cache-Control','no-store');
+  res.json({
+    blocked:true,
+    blockedUserId:targetUserId,
+    blockedName:game.players[targetSeat].displayName,
+    messages:filterBlocked(game,game.chat||[],new Set(updated?.blockedUsers||[]))
+  });
+});
+
 router.use(async(req,res,next)=>{
   const id=req.params.id;
   if(!/^[a-f\d]{24}$/i.test(id))return res.sendStatus(404);
@@ -52,12 +106,11 @@ router.use(async(req,res,next)=>{
   const game=await Game.findOne(room,'players.userId players.displayName status +chat').lean();
   if(!game)return res.sendStatus(404);
   res.set('Cache-Control','no-store');
-  if(req.method==='GET')return res.json(game.chat||[]);
-  if(req.method!=='POST')return next();
-  if(req.profile){
-    const acct=await User.findById(req.userId.slice(5),'mutedUntil').lean();
-    if(acct?.mutedUntil && acct.mutedUntil>new Date())return res.status(403).json({error:'Chat is temporarily muted on this account.'});
-  }
+  if(req.method!=='GET'&&req.method!=='POST')return next();
+  const acct=await User.findById(req.userId.slice(5),'blockedUsers mutedUntil').lean();
+  const blockedSet=new Set(acct?.blockedUsers||[]);
+  if(req.method==='GET')return res.json(filterBlocked(game,game.chat||[],blockedSet));
+  if(acct?.mutedUntil && acct.mutedUntil>new Date())return res.status(403).json({error:'Chat is temporarily muted on this account.'});
   const {moderation}=await catalog();
   const blocked=buildBlockedRegex(moderation.blockedWords);
   const maxLen=moderation.maxMessageLength;
@@ -71,7 +124,7 @@ router.use(async(req,res,next)=>{
     {$push:{chat:{$each:[message],$slice:-moderation.maxHistory}}},
     {new:true,timestamps:false,projection:{chat:1}}).lean();
   if(!updated)return res.sendStatus(404);
-  res.json(updated.chat);
+  res.json(filterBlocked(game,updated.chat||[],blockedSet));
 });
 
 module.exports=router;

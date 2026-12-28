@@ -76,7 +76,7 @@ function snapshot(item,earned,account,c) {
   const themes=union(free(c.themes),item?.themes);
   const owned=union(free(c.effects),item?.owned);
   const ownedPlacements=union(free(c.placements),item?.placements);
-  const packs=activePacks(c);
+  // IAP disabled for v1.0: const packs=activePacks(c);
   const clothingPrices=c.wardrobe?.prices||wardrobe.prices;
   const clothingCurrency=c.wardrobe?.currency||'Coins';
   return {character:item?.character||[],clothing:item?.clothing||[],clothingPrices,clothingCurrency,
@@ -84,7 +84,8 @@ function snapshot(item,earned,account,c) {
     placementPrices:c.placements.map(p=>p.price),
     themes,owned,ownedPlacements,seatThemes:item?.seatThemes,roundReward:c.roundReward,winBonus:c.winBonus,
     daily:daily(item,c),coins:coinBalance(item,earned), rubies:item?.rubies||0,
-    pack:packs[0],packs,account,stores:account?['google','apple'].filter(billing.configured):[],
+    // IAP disabled for v1.0: pack:packs[0],packs,account,stores:account?['google','apple'].filter(billing.configured):[],
+    pack:null,packs:[],account,stores:[],
     equipped:c.effects[item?.equipped]?.enabled?item.equipped:0,
     equippedPlacement:c.placements[item?.equippedPlacement]?.enabled?item.equippedPlacement:0};
 }
@@ -104,6 +105,9 @@ router.get('/transactions',async(req,res)=>{
 });
 
 router.post('/redeem',async(req,res)=>{
+  // IAP disabled for v1.0
+  return res.status(403).json({error:'In-app purchases are currently disabled.'});
+  /*
   const {store,proof,productId}=req.body;
   if (!req.storeAccount || !billing.configured(store)) return res.sendStatus(403);
   const packs=activePacks(await catalog());
@@ -126,6 +130,7 @@ router.post('/redeem',async(req,res)=>{
     });
   }
   res.json({verified:true});
+  */
 });
 
 router.post('/',async(req,res)=>{

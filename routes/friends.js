@@ -66,6 +66,8 @@ router.post('/',async(req,res)=>{
   if(other===me)return fail('Use a different player’s code.');
   const members=[me,other].sort(),_id=members.join(':');
   if(action==='request'){
+    if(await User.exists({$or:[{_id:me.slice(5),blockedUsers:other},{_id:peer._id,blockedUsers:me}]}))
+      return fail('Cannot interact with this player.');
     await friendCode(me.slice(5));
     try {await Friendship.create({_id,members,sender:me});}
     catch(e){if(e.code===11000)return fail('Already friends or a request is pending.');throw e;}
@@ -75,6 +77,8 @@ router.post('/',async(req,res)=>{
   }else if(action==='remove'||action==='cancel'){
     await Friendship.deleteOne({_id,accepted:action==='remove'});
   }else if(action==='invite'){
+    if(await User.exists({$or:[{_id:me.slice(5),blockedUsers:other},{_id:peer._id,blockedUsers:me}]}))
+      return fail('Cannot interact with this player.');
     if(!mongoose.isObjectIdOrHexString(room))return fail('Select a waiting room.');
     const game=await Game.findOne({...lobby,_id:room,'players.userId':me},'players.userId maxPlayers');
     if(!game||game.players.length>=game.maxPlayers)return fail('Room full or no longer waiting.');

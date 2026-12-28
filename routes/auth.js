@@ -186,6 +186,26 @@ router.post('/push-token',async(req,res)=>{
   await User.updateOne({_id:userId},{$push:{pushTokens:{$each:[{token,platform,updatedAt:new Date()}],$slice:-5}}});
   res.sendStatus(204);
 });
+async function blockedList(objectId){
+  const user=await User.findById(objectId,'blockedUsers').lean();
+  const ids=(user?.blockedUsers||[])
+    .filter(entry=>typeof entry==='string'&&/^acct-[a-f\d]{24}$/i.test(entry))
+    .map(entry=>entry.slice(5));
+  if(!ids.length) return [];
+  const people=await User.find({_id:{$in:ids}},'displayName').lean();
+  return people.map(u=>({id:'acct-'+u._id,displayName:u.displayName}));
+}
+router.get('/blocked',async(req,res)=>{
+  res.json({blocked:await blockedList(req.userId.slice(5))});
+});
+router.post('/unblock',async(req,res)=>{
+  const target=req.body?.userId;
+  if(typeof target!=='string'||!/^acct-[a-f\d]{24}$/i.test(target))
+    return res.status(400).json({error:'Invalid player ID.'});
+  const objectId=req.userId.slice(5);
+  await User.updateOne({_id:objectId},{$pull:{blockedUsers:target}});
+  res.json({blocked:await blockedList(objectId)});
+});
 async function deleteUserAccount(objectId){
   const acctId='acct-'+objectId;
   await Promise.all([
@@ -193,6 +213,7 @@ async function deleteUserAccount(objectId){
     mongoose.connection.collection('friendships').deleteMany({members:acctId}),
     mongoose.connection.collection('finisherinventories').deleteOne({_id:acctId}),
     WalletTransaction.deleteMany({userId:acctId}),
+    User.updateMany({blockedUsers:acctId},{$pull:{blockedUsers:acctId}}),
     User.deleteOne({_id:objectId})
   ]);
 }

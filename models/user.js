@@ -98,6 +98,7 @@ const userSchema = new mongoose.Schema(
     },
     mutedUntil: { type: Date },
     bannedUntil: { type: Date },
+    blockedUsers: { type: [String], default: [] },
     verificationToken: {
       type: String,
       select: false,

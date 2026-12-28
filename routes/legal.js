@@ -71,16 +71,13 @@ router.get('/privacy', (req, res) => {
 <h2>1. Data We Collect</h2>
 <ul>
   <li><strong>Account data:</strong> email address, display name, hashed password, verification status, and optional friend code.</li>
-  <li><strong>Gameplay &amp; profile data:</strong> match history, win/loss stats, leaderboard rankings, custom avatar appearance, owned cosmetics, Coin and Ruby balances, and saved gameplay preferences.</li>
+  <li><strong>Gameplay &amp; profile data:</strong> match history, win/loss stats, leaderboard rankings, custom avatar appearance, owned cosmetics, Coin balances, and saved gameplay preferences.</li>
   <li><strong>Live room chat &amp; safety reports:</strong> recent messages in multiplayer rooms (capped at the last 50 messages per room) and abuse reports submitted by players.</li>
-  <li><strong>Purchase verification:</strong> hashed Google Play or Apple App Store transaction identifiers used to prevent duplicate credits and process refunds. We never collect or store payment card numbers.</li>
+  <li><strong>No payment processing or third-party ads:</strong> all cosmetics in v1.0 are unlocked with Coins earned through gameplay and daily sign-in. We do not process in-app purchases, collect payment card details, or serve third-party ads in v1.0.</li>
   <li><strong>Push tokens (optional):</strong> device notification tokens if you enable turn alerts on mobile.</li>
-  <li><strong>Optional rewarded ads:</strong> Google AdMob may process your IP address, device and advertising identifiers, app interactions, and diagnostic data to serve and measure ads and prevent fraud. Google's User Messaging Platform checks your consent status and presents choices where required.</li>
 </ul>
 <h2>2. How We Use Your Data</h2>
-<p>We use this data to operate multiplayer matches, sync your collection and stats across devices, verify store purchases and ad rewards, deliver verification and password-reset emails, and enforce fair play and chat safety. We do not sell your personal data.</p>
-<p>If you choose to watch an ad for Coins, we send Google a random reward ticket. We check Google's signed completion notice and record the ticket, a hashed transaction identifier and your wallet credit to prevent duplicate rewards. You can play without watching ads.</p>
-<p>Where Google requires privacy options, select <strong>Ad privacy</strong> in Nia's Shop to review your choices. You can also review your device's advertising settings, <a href="https://myadcenter.google.com/">Google My Ad Center</a> and <a href="https://policies.google.com/technologies/partner-sites">how Google uses data from apps</a>.</p>
+<p>We use this data to operate multiplayer matches, sync your collection and stats across devices, deliver verification and password-reset emails, and enforce fair play and chat safety. We do not sell your personal data.</p>
 <h2>3. Data Deletion</h2>
 <p>You can permanently delete your account and associated personal data at any time inside the app (<strong>Profile &rarr; Delete account</strong>) or online at <a href="/delete-account">/delete-account</a>.</p>
 <h2>4. Contact</h2>
@@ -93,9 +90,9 @@ router.get('/terms', (req, res) => {
 <h2>1. Fair Play &amp; Conduct</h2>
 <p>Respect other players in live rooms and chat. Harassment, hate speech, cheating, exploiting bugs, or automating moves may result in chat muting or account suspension.</p>
 <h2>2. Virtual Currencies &amp; Items</h2>
-<p><strong>Coins</strong> are earned through gameplay, daily sign-in and optional verified rewarded ads where available. <strong>Rubies</strong> may be purchased through Google Play or the Apple App Store. Coins, Rubies, themes, outfits, and finishers are licensed virtual items with no cash value and cannot be exchanged for money or transferred between accounts.</p>
-<h2>3. Refunds &amp; Billing</h2>
-<p>Mobile purchases are processed by Google Play or Apple under their respective store policies. Refunded or revoked transactions may result in corresponding Ruby balance adjustments.</p>
+<p>All cosmetics &mdash; including themes, outfits, finishers, and placements &mdash; are unlocked with <strong>Coins</strong> earned through gameplay and daily sign-in. Coins and virtual items are licensed items with no cash value and cannot be exchanged for money or transferred between accounts.</p>
+<h2>3. Free to Play (No In-App Purchases or Ads)</h2>
+<p><strong>Dominos Cut-Throat</strong> v1.0 does not offer in-app purchases, process real-money payments, or display third-party ads. Every unlockable cosmetic can be earned through gameplay and daily sign-in.</p>
 <h2>4. Account Termination</h2>
 <p>You may delete your account at any time in-app or at <a href="/delete-account">/delete-account</a>. We may suspend accounts that violate these terms.</p>
 <h2>5. Contact</h2>
@@ -104,7 +101,7 @@ router.get('/terms', (req, res) => {
 
 router.get('/support', (req, res) => {
   res.type('html').send(layout('Support', `
-<p>Need help with your Dominos Cut-Throat account, a match, or a store purchase?</p>
+<p>Need help with your Dominos Cut-Throat account or a match?</p>
 <div class="note">Email us at <a href="mailto:${supportEmail()}">${supportEmail()}</a> and include your display name and approximate date/time of the issue.</div>
 <p>To reset a forgotten password, use <strong>Forgot password?</strong> on the sign-in screen in the app. To permanently delete your account, visit <a href="/delete-account">Delete Account</a>.</p>`));
 });
