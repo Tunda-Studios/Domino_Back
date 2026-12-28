@@ -16,6 +16,8 @@ const inventory = new mongoose.Schema({
   themes: {type:[Number],default:[]},
   owned: {type:[Number], default:[0]},
   equipped: {type:Number, default:0},
+  placements: {type:[Number],default:[]},
+  equippedPlacement: {type:Number, default:0},
   spent: {type:Number, default:0}, // legacy spending came entirely from gameplay
   rubies: {type:Number, default:0},
   receipts: {type:[String],default:undefined}
@@ -65,15 +67,18 @@ function activePacks(c){
 function snapshot(item,earned,account,c) {
   const themes=union(free(c.themes),item?.themes);
   const owned=union(free(c.effects),item?.owned);
+  const ownedPlacements=union(free(c.placements),item?.placements);
   const packs=activePacks(c);
   const clothingPrices=c.wardrobe?.prices||wardrobe.prices;
   const clothingCurrency=c.wardrobe?.currency||'Coins';
   return {character:item?.character||[],clothing:item?.clothing||[],clothingPrices,clothingCurrency,
     catalog:c,prices:c.effects.map(e=>e.price),themePrices:c.themes.map(e=>e.price),
-    themes,owned,seatThemes:item?.seatThemes,roundReward:c.roundReward,winBonus:c.winBonus,
+    placementPrices:c.placements.map(p=>p.price),
+    themes,owned,ownedPlacements,seatThemes:item?.seatThemes,roundReward:c.roundReward,winBonus:c.winBonus,
     daily:daily(item,c),coins:coinBalance(item,earned), rubies:item?.rubies||0,
     pack:packs[0],packs,account,stores:account?['google','apple'].filter(billing.configured):[],
-    equipped:c.effects[item?.equipped]?.enabled?item.equipped:0};
+    equipped:c.effects[item?.equipped]?.enabled?item.equipped:0,
+    equippedPlacement:c.placements[item?.equippedPlacement]?.enabled?item.equippedPlacement:0};
 }
 router.get('/',async(req,res)=>{
   const [earned,item,base]=await Promise.all([earnings(req.userId),Inventory.findById(req.userId),catalog()]);
@@ -119,10 +124,12 @@ router.post('/',async(req,res)=>{
   const {id,action,seatThemes}=req.body;
   const c=effectCatalog(req,await catalog());
   const theme=action==='buyTheme';
-  const entry=(theme?c.themes:c.effects)[id];
+  const placement=action==='buyPlacement'||action==='equipPlacement';
+  const entry=(theme?c.themes:placement?c.placements:c.effects)[id];
   if((action==='daily'||action==='character') && !req.profile) return res.sendStatus(401);
-  if(action!=='character' && action!=='daily' && action!=='themes' && (!['buyTheme','buy','equip'].includes(action) ||
-     !Number.isInteger(id) || !entry?.enabled || (action!=='equip' && !entry.price)))
+  const equipAction=action==='equip'||action==='equipPlacement';
+  if(action!=='character' && action!=='daily' && action!=='themes' && (!['buyTheme','buy','equip','buyPlacement','equipPlacement'].includes(action) ||
+     !Number.isInteger(id) || !entry?.enabled || (!equipAction && !entry.price)))
     return res.status(400).json({error:'Item unavailable'});
   const _id=req.userId;
   const earned=await earnings(_id);
@@ -182,20 +189,24 @@ router.post('/',async(req,res)=>{
   } else if(action==='equip'){
     if(union(free(c.effects),current.owned).includes(id))
       item=await Inventory.findByIdAndUpdate(_id,{$set:{equipped:id}},{new:true});
+  } else if(action==='equipPlacement'){
+    if(union(free(c.placements),current.placements).includes(id))
+      item=await Inventory.findByIdAndUpdate(_id,{$set:{equippedPlacement:id}},{new:true});
   } else {
     const {price,currency}=entry;
     if((req.profile || req.body.quote) && (req.body.quote?.price!==price || req.body.quote?.currency!==currency))
       return res.status(409).json({error:'Price changed. Refresh the shop.'});
     const premium=currency==='Rubies';
-    const field=theme?'themes':'owned';
+    const field=theme?'themes':placement?'placements':'owned';
     const balance=premium?{rubies:{$gte:price}}:{spent:{$lte:earned+(current.dailyTotal||0)-price}};
     const charge=premium?{rubies:-price}:{spent:price};
     const update={$addToSet:{[field]:id},$inc:charge};
-    if(!theme) update.$set={equipped:id};
+    if(placement) update.$set={equippedPlacement:id};
+    else if(!theme) update.$set={equipped:id};
     item=await Inventory.findOneAndUpdate({_id,[field]:{$ne:id},...balance},update,{new:true});
     if(item){
       await recordTransaction({
-        userId:_id,type:theme?'buy_theme':'buy_effect',currency,amount:-price,
+        userId:_id,type:theme?'buy_theme':placement?'buy_placement':'buy_effect',currency,amount:-price,
         balanceAfter:premium?item.rubies:coinBalance(item,earned),
         itemId:String(id),itemName:entry.name
       });
@@ -204,5 +215,5 @@ router.post('/',async(req,res)=>{
   if(!item) return res.status(409).json({error:'Check your balance and owned effects'});
   res.json(snapshot(item,earned,req.storeAccount,c));
 });
-router.styles=async ids=>Inventory.find({_id:{$in:ids}},'seatThemes equipped character').lean();
+router.styles=async ids=>Inventory.find({_id:{$in:ids}},'seatThemes equipped equippedPlacement character').lean();
 module.exports=router;

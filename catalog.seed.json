@@ -130,6 +130,36 @@
       "currency": "free"
     }
   ],
+  "placements": [
+    {
+      "name": "Classic",
+      "subtitle": "Clean wood clack",
+      "enabled": true,
+      "price": 0,
+      "currency": "free"
+    },
+    {
+      "name": "Gold Spark",
+      "subtitle": "Golden burst",
+      "enabled": true,
+      "price": 20,
+      "currency": "Coins"
+    },
+    {
+      "name": "Voltage Arc",
+      "subtitle": "Electric crackle",
+      "enabled": true,
+      "price": 35,
+      "currency": "Coins"
+    },
+    {
+      "name": "Meteor Pop",
+      "subtitle": "Fiery flare",
+      "enabled": true,
+      "price": 40,
+      "currency": "Rubies"
+    }
+  ],
   "wardrobe": {
     "currency": "Coins",
     "prices": [10, 15, 15, 10],

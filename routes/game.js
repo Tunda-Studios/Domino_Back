@@ -31,6 +31,7 @@ async function view(game,userId) {
       const style=styles.find(s=>s._id===p.userId);
       p.theme=style?.seatThemes?.[0]??0;
       p.effect=style?.equipped??0;
+      p.placement=style?.equippedPlacement??0;
       p.character=style?.character||[];
     }
   }

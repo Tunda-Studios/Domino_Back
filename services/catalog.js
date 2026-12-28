@@ -3,6 +3,7 @@ const defaults=require('../catalog.seed.json');
 const Settings=mongoose.model('DominoSettings',new mongoose.Schema({
   _id:String,dailyCoins:{type:[Number],default:undefined},roundReward:Number,winBonus:Number,bots:[String],
   themes:[mongoose.Schema.Types.Mixed],effects:[mongoose.Schema.Types.Mixed],
+  placements:{type:[mongoose.Schema.Types.Mixed],default:undefined},
   wardrobe:{type:mongoose.Schema.Types.Mixed,default:undefined},
   rubyPacks:{type:[mongoose.Schema.Types.Mixed],default:undefined},
   rules:{type:mongoose.Schema.Types.Mixed,default:undefined},
@@ -61,6 +62,12 @@ async function backfill(c){
       c.effects=(updated||await Settings.findById('shop').lean()).effects;
     }
   }
+  await backfillSection(c,'placements');
+  if(Array.isArray(c.placements) && c.placements.length<defaults.placements.length){
+    const updated=await Settings.findOneAndUpdate({_id:'shop',[`placements.${c.placements.length}`]:{$exists:false}},
+      {$push:{placements:{$each:defaults.placements.slice(c.placements.length)}}},{new:true}).lean();
+    c.placements=(updated||await Settings.findById('shop').lean()).placements;
+  }
   await backfillSection(c,'wardrobe');
   if(c.rubyPacks===undefined){
     const updated=await Settings.findOneAndUpdate({_id:'shop',rubyPacks:{$exists:false}},
@@ -77,13 +84,13 @@ async function catalog(){
   if(!Array.isArray(c.dailyCoins)||c.dailyCoins.length!==7||!c.dailyCoins.every(n=>valid(n)&&n>0))
     throw Error('Invalid daily sign-in schedule');
   if(!valid(c.roundReward)||!valid(c.winBonus)||c.bots.length!==3) throw Error('Invalid rewards or practice seats');
-  for(const kind of ['themes','effects']){
+  for(const kind of ['themes','effects','placements']){
     const list=c[kind];
     if(!Array.isArray(list)||list.length!==defaults[kind].length || !list[0].enabled || list[0].currency!=='free')
       throw Error('Invalid default artwork');
     for(const entry of list) {
       if(!entry || typeof entry.enabled!=='boolean' || !nonEmpty(entry.name) ||
-        (kind==='effects' && !nonEmpty(entry.subtitle)) ||
+        ((kind==='effects'||kind==='placements') && !nonEmpty(entry.subtitle)) ||
         !valid(entry.price) || !['free','Coins','Rubies'].includes(entry.currency) ||
         (entry.price===0)!==(entry.currency==='free')) throw Error('Invalid shop entry');
     }

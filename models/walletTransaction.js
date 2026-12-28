@@ -5,7 +5,7 @@ const WalletTransactionSchema = new mongoose.Schema({
   type: {
     type: String,
     required: true,
-    enum: ['daily_claim', 'buy_effect', 'buy_theme', 'buy_clothing', 'store_redeem', 'store_refund']
+    enum: ['daily_claim', 'buy_effect', 'buy_theme', 'buy_placement', 'buy_clothing', 'store_redeem', 'store_refund']
   },
   currency: { type: String, required: true, enum: ['Coins', 'Rubies'] },
   amount: { type: Number, required: true },
