@@ -38,6 +38,11 @@ async function backfill(c){
       {$set:{dailyCoins:defaults.dailyCoins}},{new:true}).lean();
     c.dailyCoins=(updated||await Settings.findById('shop').lean()).dailyCoins;
   }
+  if(Array.isArray(c.themes) && c.themes.length<defaults.themes.length){
+    const updated=await Settings.findOneAndUpdate({_id:'shop',[`themes.${c.themes.length}`]:{$exists:false}},
+      {$push:{themes:{$each:defaults.themes.slice(c.themes.length)}}},{new:true}).lean();
+    c.themes=(updated||await Settings.findById('shop').lean()).themes;
+  }
   if(Array.isArray(c.effects) && c.effects.length===3){
     const updated=await Settings.findOneAndUpdate({_id:'shop','effects.3':{$exists:false}},
       {$push:{effects:{$each:defaults.effects.slice(3)}}},{new:true}).lean();

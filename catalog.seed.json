@@ -49,6 +49,48 @@
       "enabled": true,
       "price": 60,
       "currency": "Rubies"
+    },
+    {
+      "name": "Mango",
+      "enabled": true,
+      "price": 35,
+      "currency": "Coins"
+    },
+    {
+      "name": "Coral",
+      "enabled": true,
+      "price": 50,
+      "currency": "Coins"
+    },
+    {
+      "name": "Mahogany",
+      "enabled": true,
+      "price": 65,
+      "currency": "Coins"
+    },
+    {
+      "name": "Obsidian",
+      "enabled": true,
+      "price": 90,
+      "currency": "Coins"
+    },
+    {
+      "name": "Sapphire",
+      "enabled": true,
+      "price": 45,
+      "currency": "Rubies"
+    },
+    {
+      "name": "Emerald",
+      "enabled": true,
+      "price": 75,
+      "currency": "Rubies"
+    },
+    {
+      "name": "Royal Gold",
+      "enabled": true,
+      "price": 120,
+      "currency": "Rubies"
     }
   ],
   "effects": [
