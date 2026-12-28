@@ -4,6 +4,8 @@ const User = require('../models/user');
 const Report = require('../models/report');
 const {catalog} = require('../services/catalog');
 
+router.use((req,res,next)=>req.profile?next():res.status(401).json({error:'Create an account to play live matches and with friends.'}));
+
 const escapeRegex = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 function buildBlockedRegex(words){

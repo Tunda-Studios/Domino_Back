@@ -9,6 +9,8 @@ router.use((req,res,next) => {
   next();
 });
 
+const requireAccount = (req, res, next) => req.profile ? next() : res.status(401).json({ error: 'Create an account to play live matches and with friends.' });
+
 router.use(require('../services/storeBilling').identity);
 router.use('/games/:id/chat',require('./chat'));
 router.get('/stats',require('../services/stats'));
@@ -58,12 +60,12 @@ async function view(game,userId) {
   return state;
 }
 
-router.post('/quick',async(req,res)=>{
+router.post('/quick',requireAccount,async(req,res)=>{
   const game=await gameService.quickMatch(req.userId,req.profile?.displayName||req.body?.displayName||'Guest',null,req.body?.turnSeconds);
   gameEvents.emit('update',game);
   res.json(await view(game,req.userId));
 });
-router.post('/games/:id/cancel-quick',async(req,res)=>{
+router.post('/games/:id/cancel-quick',requireAccount,async(req,res)=>{
   try{
     const room=await gameService.quickMatch(req.userId,null,req.params.id);
     if(room)gameEvents.emit('update',room);
@@ -71,7 +73,7 @@ router.post('/games/:id/cancel-quick',async(req,res)=>{
   }catch{res.status(409).json({error:'Refresh room'});}
 });
 
-router.post('/games/:id/leave',async(req,res)=>{
+router.post('/games/:id/leave',requireAccount,async(req,res)=>{
   try{
     const room=await gameService.leaveGame(req.params.id,req.userId);
     if(room)gameEvents.emit('update',room);
@@ -88,7 +90,7 @@ router.post('/practice', async (req,res) => {
   }
 });
 
-router.post('/games', async (req, res) => {
+router.post('/games', requireAccount, async (req, res) => {
   try {
     const game = await gameService.createGame({
       mode: req.body.mode || "cutthroat",
@@ -125,7 +127,7 @@ router.get('/games/:id', async (req, res) => {
   res.json(await view(game,req.userId));
 });
 
-router.post('/games/:id/join', async (req, res) => {
+router.post('/games/:id/join', requireAccount, async (req, res) => {
   try {
     const game = await gameService.joinGame({
       gameId: req.params.id,
@@ -141,7 +143,7 @@ router.post('/games/:id/join', async (req, res) => {
   }
 });
 
-router.post('/games/:id/start', async (req, res) => {
+router.post('/games/:id/start', requireAccount, async (req, res) => {
   try {
     const game = await gameService.startGame(req.params.id,req.userId);
 
@@ -156,6 +158,11 @@ router.post('/games/:id/start', async (req, res) => {
 
 router.post('/games/:id/move', async (req, res) => {
    try {
+    if (!req.profile) {
+      const target = await Game.findById(req.params.id, 'practice').lean();
+      if (target && !target.practice)
+        return res.status(401).json({ error: 'Create an account to play live matches and with friends.' });
+    }
     const {tile,end,action,revision} = req.body;
     const game = await gameService.playMove({gameId:req.params.id,userId:req.userId,tile,end,action,revision});
     const next = game.players[game.currentTurnIndex];
@@ -215,7 +222,7 @@ router.get('/games-inbox', async (req, res) => {
 });
 
 // Acknowledging a snapshot must not change the turn, game revision or inbox order.
-router.post('/games/:id/seen',async(req,res)=>{
+router.post('/games/:id/seen',requireAccount,async(req,res)=>{
   const through=req.body?.through;
   if(!Number.isSafeInteger(through)||through<1) return res.sendStatus(400);
   const result=await Game.updateOne({_id:req.params.id,practice:false,mode:'cutthroat',
