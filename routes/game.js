@@ -3,6 +3,7 @@ const gameService = require('../services/gameService');
 const Game = require('../models/game');
 const gameEvents = require("../events/gameEvents");
 const notifyTurn  = require('../helpers/notifs');
+const { catalog } = require('../services/catalog');
 
 router.use((req,res,next) => {
   if (!req.userId) return res.status(401).json({error:'Missing x-user-id'});
@@ -25,13 +26,20 @@ function seatId(game,id) {
 async function view(game,userId) {
   const state = game.toObject();
   state.recap=require('../services/recap').recap(game,userId);
-  if(!game.practice && game.mode==='cutthroat'){
-    const styles=await require('./finishers').styles(game.players.map(p=>p.userId));
+  if(game.mode==='cutthroat'){
+    const ids=game.players.map(p=>p.userId).filter(id=>id && !id.startsWith('bot-'));
+    const [styles,c]=await Promise.all([
+      ids.length ? require('./finishers').styles(ids) : [],
+      catalog()
+    ]);
     for(const p of state.players){
-      const style=styles.find(s=>s._id===p.userId);
-      p.theme=style?.seatThemes?.[0]??0;
-      p.effect=style?.equipped??0;
-      p.placement=style?.equippedPlacement??0;
+      const style=p.userId && !p.userId.startsWith('bot-') ? styles.find(s=>s._id===p.userId) : null;
+      const theme=style?.seatThemes?.[0];
+      const effect=style?.equipped;
+      const placement=style?.equippedPlacement;
+      p.theme=c.themes[theme]?.enabled?theme:0;
+      p.effect=c.effects[effect]?.enabled?effect:0;
+      p.placement=c.placements[placement]?.enabled?placement:0;
       p.character=style?.character||[];
     }
   }

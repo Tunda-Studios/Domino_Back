@@ -72,9 +72,12 @@ wss.on('connection', async (ws,req) => {
   } catch { ws.close(1011); }
 });
 
-gameEvents.on('update',game => {
-  const gameId = String(game._id);
-  const message = JSON.stringify({type:'update',gameId,revision:game.__v});
+gameEvents.on('update',(game,rev) => {
+  const gameId = String(typeof game==='object' && game ? game._id : game);
+  const revision = typeof game==='object' && game ? game.__v : rev;
+  const payload = {type:'update',gameId,revision};
+  if (typeof game==='object' && game?.style) payload.style = true;
+  const message = JSON.stringify(payload);
   for (const client of wss.clients)
     if (client.gameId===gameId && client.readyState===WebSocket.OPEN) client.send(message);
 });

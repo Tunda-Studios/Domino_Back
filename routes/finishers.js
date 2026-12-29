@@ -2,6 +2,7 @@ const router = require('express').Router();
 const mongoose = require('mongoose');
 const wardrobe=require('../services/wardrobe');
 const Game = require('../models/game');
+const gameEvents = require('../events/gameEvents');
 const WalletTransaction = require('../models/walletTransaction');
 const billing = require('../services/storeBilling');
 
@@ -63,10 +64,22 @@ async function recordTransaction(entry){
   }
 }
 
-// Preserve fixed array lengths for clients that predate the bonus packs.
+// Preserve fixed array lengths for legacy clients that explicitly request ?packs=N.
 function effectCatalog(req,c) {
-  const limit=req.query.packs==='5'?c.effects.length:req.query.packs==='4'?4:3;
-  return {...c,effects:c.effects.slice(0,limit)};
+  if(req.query.packs===undefined || req.query.packs==='') return c;
+  const n=Number(req.query.packs);
+  if(!Number.isInteger(n) || n<=0) return c;
+  return {...c,effects:c.effects.slice(0,Math.min(n,c.effects.length))};
+}
+const COSMETIC_ACTIONS=new Set(['equip','buy','equipPlacement','buyPlacement','themes','buyTheme','character']);
+function notifyCosmeticChange(userId){
+  Game.find({status:{$in:['waiting','in_progress']},'players.userId':userId})
+    .select('_id __v')
+    .lean()
+    .then(games=>{
+      for(const g of games) gameEvents.emit('update',{_id:g._id,__v:g.__v,style:true});
+    })
+    .catch(err=>console.error('Cosmetic WS notify failed:',err.message));
 }
 function activePacks(c){
   const list=(c.rubyPacks||[]).filter(p=>p.enabled).map(({id,amount})=>({id,amount}));
@@ -225,7 +238,10 @@ router.post('/',async(req,res)=>{
       });
     }
   }
-  if(!item) return res.status(409).json({error:'Check your balance and owned effects'});
+  if(!item) return res.status(409).json({
+    error:placement?'Check your balance and owned placements':'Check your balance and owned effects'
+  });
+  if(COSMETIC_ACTIONS.has(action)) notifyCosmeticChange(req.userId);
   res.json(snapshot(item,earned,req.storeAccount,c));
 });
 router.styles=async ids=>Inventory.find({_id:{$in:ids}},'seatThemes equipped equippedPlacement character').lean();
