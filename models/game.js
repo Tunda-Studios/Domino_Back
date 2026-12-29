@@ -22,6 +22,11 @@ const GameSchema = new mongoose.Schema({
          enum: ['cutthroat', 'draw', 'points150'],
          default: 'cutthroat'
     },
+    matchRule: {
+        type: String,
+        enum: ['first_to_6', 'cutthroat'],
+        default: 'first_to_6'
+    },
     status: {
         type: String,
          enum: ['waiting', 'in_progress', 'completed'],

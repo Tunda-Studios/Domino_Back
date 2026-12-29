@@ -238,6 +238,26 @@ module.exports = {
       };
     }
 
+    // Cutthroat (Breakout-or-Six): if every player has broken out, match ends immediately
+    if (game.matchRule === 'cutthroat' && game.players.length > 0 && game.players.every((p) => (p.wins || 0) >= 1)) {
+      let topPlayer = winner;
+      for (const p of game.players) {
+        if ((p.wins || 0) > (topPlayer.wins || 0)) {
+          topPlayer = p;
+        }
+      }
+
+      game.matchWinnerUserId = topPlayer.userId;
+      game.sixedPlayerIds = [];
+
+      return {
+        isOver: true,
+        winnerUserId: topPlayer.userId,
+        sixedPlayerIds: [],
+        reason: 'all-breakout',
+      };
+    }
+
     // Match continues
     return { isOver: false };
   },

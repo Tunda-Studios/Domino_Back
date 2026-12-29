@@ -27,6 +27,7 @@ async function view(game,userId,ctx) {
   const raw = typeof game.toObject === 'function' ? game.toObject() : game;
   const state = {
     ...raw,
+    matchRule: raw.matchRule || 'first_to_6',
     players: (raw.players || []).map(p => ({ ...p })),
     board: (raw.board || []).map(t => ({ ...t })),
     sixedPlayerIds: [...(raw.sixedPlayerIds || [])],
@@ -86,9 +87,13 @@ async function view(game,userId,ctx) {
 }
 
 router.post('/quick',requireAccount,async(req,res)=>{
-  const game=await gameService.quickMatch(req.userId,req.profile?.displayName||req.body?.displayName||'Guest',null,req.body?.turnSeconds);
-  gameEvents.emit('update',game);
-  res.json(await view(game,req.userId));
+  try{
+    const game=await gameService.quickMatch(req.userId,req.profile?.displayName||req.body?.displayName||'Guest',null,req.body?.turnSeconds,req.body?.matchRule);
+    gameEvents.emit('update',game);
+    res.json(await view(game,req.userId));
+  }catch(e){
+    res.status(400).json({error:e.message});
+  }
 });
 router.post('/games/:id/cancel-quick',requireAccount,async(req,res)=>{
   try{
@@ -108,7 +113,7 @@ router.post('/games/:id/leave',requireAccount,async(req,res)=>{
 
 router.post('/practice', async (req,res) => {
   try {
-    const game = await gameService.practice(req.userId,req.profile?.displayName,req.body?.maxPlayers??4);
+    const game = await gameService.practice(req.userId,req.profile?.displayName,req.body?.maxPlayers??4,req.body?.matchRule);
     res.json(await view(game,req.userId));
   } catch (e) {
     res.status(400).json({ error: e.message });
@@ -119,6 +124,7 @@ router.post('/games', requireAccount, async (req, res) => {
   try {
     const game = await gameService.createGame({
       mode: req.body.mode || "cutthroat",
+      matchRule: req.body.matchRule,
       turnSeconds:req.body.turnSeconds,
       ownerUserId: req.userId,
       ownerName: req.profile?.displayName || req.body.displayName,
@@ -218,7 +224,7 @@ router.get('/games-inbox', async (req, res) => {
     const userId = req.userId;
 
     const games = await Game.find({ 'players.userId': userId })
-      .select('mode status phase turnDeadline roundNumber maxPlayers turnSeconds quick practice lastMoveAt updatedAt lastRoundWinnerUserId currentTurnIndex players.userId players.displayName')
+      .select('mode matchRule status phase turnDeadline roundNumber maxPlayers turnSeconds quick practice lastMoveAt updatedAt lastRoundWinnerUserId currentTurnIndex players.userId players.displayName')
       .sort({ lastMoveAt: -1 })
       .limit(100)
       .lean();
@@ -236,6 +242,7 @@ router.get('/games-inbox', async (req, res) => {
       return {
         _id: g._id,
         mode: g.mode,
+        matchRule: g.matchRule || 'first_to_6',
         status: expired?'expired':g.status, turnDeadline:g.turnDeadline,
         myTurn,
         roundNumber: g.roundNumber || 0,
