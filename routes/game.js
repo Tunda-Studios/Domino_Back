@@ -64,10 +64,11 @@ async function view(game,userId,ctx) {
   {
     const lastRawMove = raw.moves?.length ? raw.moves.at(-1) : undefined;
     const lastMove = lastRawMove ? { ...lastRawMove } : undefined;
+    const blockedReveal = state.phase === 'round_end' && state.players.length > 0 && state.players.every(p => Array.isArray(p.hand) && p.hand.length > 0);
     for (const p of state.players) {
       delete p.seenMoves;
       p.count = (p.hand || []).length;
-      if (p.userId !== userId) delete p.hand;
+      if (p.userId !== userId && !blockedReveal) delete p.hand;
     }
     if (!raw.practice && raw.mode==='cutthroat') {
       const seatIndex=new Map(raw.players.map((p,i)=>[p.userId,i]));
