@@ -30,8 +30,13 @@ async function history(id,blitzSeconds){
   return modes;
 }
 
-async function leaderboard(id,limit){
-  const rows=await Game.aggregate([
+const LEADERBOARD_CACHE_TTL_MS=30000;
+let cachedLeaderboard=null;
+let leaderboardExpiresAt=0;
+let leaderboardInFlight=null;
+
+async function fetchLeaderboardRows(){
+  return Game.aggregate([
     {$match:{...finished,quick:true,practice:{$ne:true}}},
     {$unwind:'$players'},
     {$match:{'players.userId':/^acct-[a-f0-9]{24}$/}},
@@ -42,6 +47,26 @@ async function leaderboard(id,limit){
     {$project:{name:'$profile.displayName',games:1,wins:1}},
     {$sort:{wins:-1,games:1,_id:1}}
   ]);
+}
+
+async function leaderboardRows(){
+  if(process.env.DOMINO_TEST_MONGO_PORT) return fetchLeaderboardRows();
+  const now=Date.now();
+  if(cachedLeaderboard && now<leaderboardExpiresAt) return cachedLeaderboard;
+  if(!leaderboardInFlight){
+    leaderboardInFlight=fetchLeaderboardRows()
+      .then(rows=>{
+        cachedLeaderboard=rows;
+        leaderboardExpiresAt=Date.now()+LEADERBOARD_CACHE_TTL_MS;
+        return rows;
+      })
+      .finally(()=>{ leaderboardInFlight=null; });
+  }
+  return leaderboardInFlight;
+}
+
+async function leaderboard(id,limit){
+  const rows=await leaderboardRows();
   const leaders=[];
   let rank=null,place=0;
   for(const [i,row] of rows.entries()){

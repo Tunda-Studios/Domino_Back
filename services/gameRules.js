@@ -43,42 +43,9 @@ function defaultHandSize(mode) {
   }
 }
 
-function canPlay(tile, board) {
-  if (board.length === 0) return true;
-
-  const [leftEndA] = board[0];
-  const [, rightEndB] = board[board.length - 1];
-
-  const [a, b] = tile;
-  return a === leftEndA || b === leftEndA || a === rightEndB || b === rightEndB;
-}
-
-function placeTile(tile, board, end) {
-  const [a, b] = tile;
-
-  if (board.length === 0) {
-    return [[a, b]];
-  }
-
-  const [leftEndA] = board[0];
-  const [, rightEndB] = board[board.length - 1];
-
-  if (end === 'left') {
-    if (b === leftEndA) return [[a, b], ...board];
-    if (a === leftEndA) return [[b, a], ...board];
-  } else if (end === 'right') {
-    if (a === rightEndB) return [...board, [a, b]];
-    if (b === rightEndB) return [...board, [b, a]];
-  }
-
-  throw new Error('Invalid tile placement');
-}
-
 module.exports = {
   createDeck,
   shuffle,
   deal,
   defaultHandSize,
-  canPlay,
-  placeTile,
 };

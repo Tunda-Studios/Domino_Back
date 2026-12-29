@@ -5,10 +5,12 @@ const User=require('../models/user');
 const Game=require('../models/game');
 
 // One document per pair makes acceptance and removal mutual.
-const Friendship=mongoose.model('Friendship',new mongoose.Schema({
-  _id:String,members:{type:[String],index:true},sender:String,
+const friendshipSchema=new mongoose.Schema({
+  _id:String,members:[String],sender:String,
   accepted:{type:Boolean,default:false},inviter:String,room:String
-},{timestamps:true}));
+},{timestamps:true});
+friendshipSchema.index({members:1,updatedAt:-1});
+const Friendship=mongoose.model('Friendship',friendshipSchema);
 router.use((req,res,next)=>req.profile?next():res.sendStatus(401));
 
 async function friendCode(id){
@@ -27,7 +29,7 @@ async function list(me){
   const peers=links.map(link=>link.members.find(m=>m!==me));
   const accepted=peers.filter((_,i)=>links[i].accepted);
   const [people,rooms]=await Promise.all([
-    User.find({_id:{$in:peers.map(p=>p.slice(5))}},'displayName friendCode').lean(),
+    peers.length ? User.find({_id:{$in:peers.map(p=>p.slice(5))}},'displayName friendCode').lean() : [],
     Game.find({...lobby,'players.userId':{$in:[me,...accepted]}})
       .select('players.userId ownerUserId turnSeconds maxPlayers').sort({_id:-1}).lean()
   ]);
@@ -80,7 +82,7 @@ router.post('/',async(req,res)=>{
     if(await User.exists({$or:[{_id:me.slice(5),blockedUsers:other},{_id:peer._id,blockedUsers:me}]}))
       return fail('Cannot interact with this player.');
     if(!mongoose.isObjectIdOrHexString(room))return fail('Select a waiting room.');
-    const game=await Game.findOne({...lobby,_id:room,'players.userId':me},'players.userId maxPlayers');
+    const game=await Game.findOne({...lobby,_id:room,'players.userId':me},'players.userId maxPlayers').lean();
     if(!game||game.players.length>=game.maxPlayers)return fail('Room full or no longer waiting.');
     if(game.players.some(p=>p.userId===other))return fail('Already in your group.');
     const update=await Friendship.updateOne({_id,accepted:true},{$set:{room,inviter:me}});

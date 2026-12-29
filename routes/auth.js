@@ -89,9 +89,12 @@ async function issue(user,res){
   const token='sess_'+crypto.randomBytes(32).toString('hex');
   await Session.create({_id:digest(token),user:user._id,version:user.sessionVersion,expires:new Date(Date.now()+7*86400000)});
   const player=profile(user);
-  const last=await Game.findOne({'players.userId':player.id,mode:'cutthroat',status:{$in:['waiting','in_progress']},
-    $or:[{turnDeadline:null},{turnDeadline:{$gt:new Date()}}]}).sort({updatedAt:-1}).select('_id');
-  res.set('Cache-Control','no-store').json({token,player,gameId:last?.id,recaps:await require('../services/recap').unread(player.id)});
+  const [last,recaps]=await Promise.all([
+    Game.findOne({'players.userId':player.id,mode:'cutthroat',status:{$in:['waiting','in_progress']},
+      $or:[{turnDeadline:null},{turnDeadline:{$gt:new Date()}}]}).sort({updatedAt:-1}).select('_id').lean(),
+    require('../services/recap').unread(player.id)
+  ]);
+  res.set('Cache-Control','no-store').json({token,player,gameId:last?._id?String(last._id):undefined,recaps});
 }
 const mail=require('../services/accountMail');
 const bcrypt=require('bcryptjs');

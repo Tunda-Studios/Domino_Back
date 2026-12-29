@@ -143,14 +143,6 @@ userSchema.methods.comparePassword = function (inputPassword) {
   return bcryptjs.compare(inputPassword, this.password);
 };
 
-// Add a social provider account to user
-userSchema.methods.addProvider = function (provider, providerId, email) {
-  const exists = this.providers.some(p => p.provider === provider);
-  if (!exists) {
-    this.providers.push({ provider, providerId, email });
-  }
-};
-
 // Email verification token
 userSchema.methods.generateVerificationToken = function () {
   const token = crypto.randomBytes(32).toString('hex');

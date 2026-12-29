@@ -94,5 +94,8 @@ const GameSchema = new mongoose.Schema({
 }, { timestamps: true, optimisticConcurrency: true } );
 
 GameSchema.index({ 'players.userId': 1, updatedAt: -1 });
+GameSchema.index({ 'players.userId': 1, lastMoveAt: -1 });
+GameSchema.index({ 'players.userId': 1, status: 1, updatedAt: -1 });
+GameSchema.index({ mode: 1, status: 1, quick: 1, practice: 1 }, { partialFilterExpression: { status: 'completed', quick: true } });
 
 module.exports = mongoose.model('Game', GameSchema);

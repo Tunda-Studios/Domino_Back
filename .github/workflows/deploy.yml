@@ -67,7 +67,7 @@ jobs:
           fi
 
       - name: Create deployment package
-        run: zip -r release.zip . -x ".git/*" ".github/*" ".env*" ".agents/*" "AGENTS.md" "CLAUDE.md" "GEMINI.md" "antigravity.md" "COSMETICS.md" "LIVE-ROOMS.md" "PlayDomino.cmd" "PlayFour.cmd" "launch-connected.cjs" "WardrobePreview.png"
+        run: zip -r release.zip . -x ".git/*" ".github/*" ".env*" ".agents/*" "AGENTS.md" "CLAUDE.md" "GEMINI.md" "antigravity.md" "COSMETICS.md" "LIVE-ROOMS.md" "PlayDomino.cmd" "PlayFour.cmd" "launch-connected.cjs"
 
       - name: Log in to Azure
         if: steps.auth.outputs.mode == 'credentials'

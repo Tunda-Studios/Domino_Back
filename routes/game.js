@@ -23,17 +23,29 @@ function seatId(game,id) {
   if (!id || game.practice || game.mode!=='cutthroat') return id;
   return 'seat-'+game.players.findIndex(p=>p.userId===id);
 }
-async function view(game,userId) {
-  const state = game.toObject();
-  state.recap=require('../services/recap').recap(game,userId);
-  if(game.mode==='cutthroat'){
-    const ids=game.players.map(p=>p.userId).filter(id=>id && !id.startsWith('bot-'));
-    const [styles,c]=await Promise.all([
-      ids.length ? require('./finishers').styles(ids) : [],
-      catalog()
-    ]);
+async function view(game,userId,ctx) {
+  const raw = typeof game.toObject === 'function' ? game.toObject() : game;
+  const state = {
+    ...raw,
+    players: (raw.players || []).map(p => ({ ...p })),
+    board: (raw.board || []).map(t => ({ ...t })),
+    sixedPlayerIds: [...(raw.sixedPlayerIds || [])],
+  };
+  state.recap=require('../services/recap').recap(raw,userId);
+  if(raw.mode==='cutthroat'){
+    let stylesById = ctx?.stylesById;
+    let c = ctx?.catalog;
+    if(!stylesById || !c){
+      const ids=!stylesById ? raw.players.map(p=>p.userId).filter(id=>id && !id.startsWith('bot-')) : [];
+      const [styles,fetchedCatalog]=await Promise.all([
+        stylesById ? null : (ids.length ? require('./finishers').styles(ids) : []),
+        c ? null : catalog()
+      ]);
+      if(!stylesById) stylesById=new Map(styles.map(s=>[s._id,s]));
+      if(!c) c=fetchedCatalog;
+    }
     for(const p of state.players){
-      const style=p.userId && !p.userId.startsWith('bot-') ? styles.find(s=>s._id===p.userId) : null;
+      const style=p.userId && !p.userId.startsWith('bot-') ? stylesById.get(p.userId) : null;
       const theme=style?.seatThemes?.[0];
       const effect=style?.equipped;
       const placement=style?.equippedPlacement;
@@ -46,24 +58,27 @@ async function view(game,userId) {
   state.viewerIndex=state.players.findIndex(p=>p.userId===userId);
   state.serverNow=Date.now();
   if (state.turnDeadline && state.turnDeadline<=new Date(state.serverNow)) state.status='expired';
-  state.stockCount=state.boneyard.length;
+  state.stockCount=(raw.boneyard || []).length;
   delete state.queueKey;
   delete state.boneyard;
   {
+    const lastRawMove = raw.moves?.length ? raw.moves.at(-1) : undefined;
+    const lastMove = lastRawMove ? { ...lastRawMove } : undefined;
     for (const p of state.players) {
       delete p.seenMoves;
-      p.count = p.hand.length;
+      p.count = (p.hand || []).length;
       if (p.userId !== userId) delete p.hand;
     }
-    if (!game.practice && game.mode==='cutthroat') {
-      const id=value=>seatId(game,value);
+    if (!raw.practice && raw.mode==='cutthroat') {
+      const seatIndex=new Map(raw.players.map((p,i)=>[p.userId,i]));
+      const id=value=>value ? 'seat-'+(seatIndex.has(value) ? seatIndex.get(value) : -1) : value;
       for (const p of state.players) p.userId=id(p.userId);
       for (const tile of state.board) tile.playedBy=id(tile.playedBy);
       for (const key of ['ownerUserId','matchWinnerUserId','lastRoundWinnerUserId']) state[key]=id(state[key]);
       state.sixedPlayerIds=state.sixedPlayerIds.map(id);
-      if (state.moves.length) state.moves.at(-1).userId=id(state.moves.at(-1).userId);
+      if (lastMove) lastMove.userId=id(lastMove.userId);
     }
-    state.lastMove = state.moves.at(-1);
+    state.lastMove = lastMove;
     delete state.moves;
   }
   return state;
@@ -122,8 +137,22 @@ router.get('/games', async (req, res) => {
   try {
     const games = await Game.find({ 'players.userId': req.userId })
       .sort({ updatedAt: -1 })
-      .limit(50);
-    res.json({ games:await Promise.all(games.map(g=>view(g,req.userId))) });
+      .limit(50)
+      .lean();
+    const cutthroatGames = games.filter(g => g.mode === 'cutthroat');
+    let ctx;
+    if (cutthroatGames.length) {
+      const ids = [...new Set(
+        cutthroatGames.flatMap(g => (g.players || []).map(p => p.userId))
+          .filter(id => id && !id.startsWith('bot-'))
+      )];
+      const [styles, c] = await Promise.all([
+        ids.length ? require('./finishers').styles(ids) : [],
+        catalog()
+      ]);
+      ctx = { stylesById: new Map(styles.map(s => [s._id, s])), catalog: c };
+    }
+    res.json({ games:await Promise.all(games.map(g=>view(g,req.userId,ctx))) });
   } catch (e) {
     res.status(400).json({ error: e.message });
   }
@@ -131,7 +160,7 @@ router.get('/games', async (req, res) => {
 
 // GET one -> GET /api/games/:id
 router.get('/games/:id', async (req, res) => {
-  const game = await Game.findOne({_id:req.params.id,'players.userId':req.userId});
+  const game = await Game.findOne({_id:req.params.id,'players.userId':req.userId}).lean();
   if (!game || (game.practice && game.ownerUserId!==req.userId)) return res.sendStatus(404);
   res.json(await view(game,req.userId));
 });
@@ -186,13 +215,12 @@ router.post('/games/:id/move', async (req, res) => {
 router.get('/games-inbox', async (req, res) => {
   try {
     const userId = req.userId;
-    if (!userId) {
-      return res.status(401).json({ error: "Missing x-user-id" });
-    }
 
     const games = await Game.find({ 'players.userId': userId })
+      .select('mode status phase turnDeadline roundNumber maxPlayers turnSeconds quick practice lastMoveAt updatedAt lastRoundWinnerUserId currentTurnIndex players.userId players.displayName')
       .sort({ lastMoveAt: -1 })
-      .limit(100);
+      .limit(100)
+      .lean();
 
     // Map to a light-weight inbox DTO
     const result = games.map(g => {
@@ -238,9 +266,9 @@ router.post('/games/:id/seen',requireAccount,async(req,res)=>{
 });
 
 router.get('/games/:id/history', async (req, res) => {
-  const game = await Game.findOne({_id:req.params.id,'players.userId':req.userId}, { moves: 1,players:1,practice:1,mode:1 });
+  const game = await Game.findOne({_id:req.params.id,'players.userId':req.userId}, { moves: 1, 'players.userId': 1, practice: 1, mode: 1 }).lean();
   if (!game) return res.status(404).json({ error: "Game not found" });
-  res.json({ moves: game.moves.map(m=>({...m.toObject(),userId:seatId(game,m.userId)})) });
+  res.json({ moves: game.moves.map(m=>({...m,userId:seatId(game,m.userId)})) });
 });
 
 

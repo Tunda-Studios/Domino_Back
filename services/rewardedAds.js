@@ -18,7 +18,7 @@ function state(item,ticket,day){
 async function status(req,res){
   if(!req.profile) return res.sendStatus(401);
   res.set('Cache-Control','no-store');
-  const item=await inventory().findById(req.userId,'rewardTickets rewardDay');
+  const item=await inventory().findById(req.userId,'rewardTickets rewardDay').lean();
   res.json(state(item,req.query.ticket,today()));
 }
 
@@ -39,7 +39,7 @@ async function issue(req,res){
   const expires=Math.min(now+15*60000,(day+1)*dayMs);
   const item=await Inventory.findOneAndUpdate({_id,rewardDay:day,
     [`rewardTickets.${limit-1}`]:{$exists:false},rewardTickets:{$not:{$elemMatch:pending}}},
-    {$push:{rewardTickets:{ticket,expires}}},{new:true}) || await Inventory.findById(_id);
+    {$push:{rewardTickets:{ticket,expires}}},{new:true}).lean() || await Inventory.findById(_id).lean();
   const result=state(item,null,day);
   if(!result.remaining) return res.status(429).json({...result,error:'Daily ad limit reached.'});
   const active=item?.rewardTickets?.find(t=>!t.receipt && t.expires>Date.now());

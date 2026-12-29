@@ -9,11 +9,21 @@ router.use((req,res,next)=>req.profile?next():res.status(401).json({error:'Creat
 
 const escapeRegex = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+const UNSET = Symbol();
+let cachedBlockedWords = UNSET;
+let cachedBlockedRegex = null;
+
 function buildBlockedRegex(words){
+  if(words===cachedBlockedWords) return cachedBlockedRegex;
   const list=(words||[]).map(w=>typeof w==='string'?w.trim():'').filter(Boolean);
-  if(!list.length) return null;
+  cachedBlockedWords=words;
+  if(!list.length){
+    cachedBlockedRegex=null;
+    return null;
+  }
   const pattern=list.sort((a,b)=>b.length-a.length).map(escapeRegex).join('|');
-  return new RegExp(`(?<![\\p{L}\\p{N}])(?:${pattern})(?![\\p{L}\\p{N}])`,'giu');
+  cachedBlockedRegex=new RegExp(`(?<![\\p{L}\\p{N}])(?:${pattern})(?![\\p{L}\\p{N}])`,'giu');
+  return cachedBlockedRegex;
 }
 
 function clean(text,blocked){
@@ -103,11 +113,18 @@ router.use(async(req,res,next)=>{
   const id=req.params.id;
   if(!/^[a-f\d]{24}$/i.test(id))return res.sendStatus(404);
   const room={_id:id,practice:false,'players.userId':req.userId};
-  const game=await Game.findOne(room,'players.userId players.displayName status +chat').lean();
+  if(req.method!=='GET'&&req.method!=='POST'){
+    const game=await Game.findOne(room,'players.userId players.displayName status +chat').lean();
+    if(!game)return res.sendStatus(404);
+    res.set('Cache-Control','no-store');
+    return next();
+  }
+  const [game,acct]=await Promise.all([
+    Game.findOne(room,'players.userId players.displayName status +chat').lean(),
+    User.findById(req.userId.slice(5),'blockedUsers mutedUntil').lean()
+  ]);
   if(!game)return res.sendStatus(404);
   res.set('Cache-Control','no-store');
-  if(req.method!=='GET'&&req.method!=='POST')return next();
-  const acct=await User.findById(req.userId.slice(5),'blockedUsers mutedUntil').lean();
   const blockedSet=new Set(acct?.blockedUsers||[]);
   if(req.method==='GET')return res.json(filterBlocked(game,game.chat||[],blockedSet));
   if(acct?.mutedUntil && acct.mutedUntil>new Date())return res.status(403).json({error:'Chat is temporarily muted on this account.'});

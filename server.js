@@ -54,8 +54,22 @@ console.log("WebSocket server created");
 
 //handle websocket connections
 // A notification contains only a revision. Clients fetch their own filtered view.
+const rooms = new Map();
+function leaveRoom(ws) {
+  const id = ws.gameId;
+  if (!id) return;
+  const set = rooms.get(id);
+  if (!set) return;
+  set.delete(ws);
+  if (!set.size) rooms.delete(id);
+}
+
 wss.on('connection', async (ws,req) => {
-  ws.on('error',()=>ws.terminate());
+  ws.on('error',()=>{
+    leaveRoom(ws);
+    ws.terminate();
+  });
+  ws.on('close',()=>leaveRoom(ws));
   try {
     const params = new URL(req.url,'http://localhost').searchParams;
     const id = params.get('gameId'), userId = params.get('userId');
@@ -64,22 +78,30 @@ wss.on('connection', async (ws,req) => {
       const session=await auth.resolve(req.headers.authorization);
       if(!session?.user || 'acct-'+session.user._id!==userId) return ws.close(1008);
     }
-    const game = await Game.findOne({_id:id,'players.userId':userId}, {__v:1,practice:1,ownerUserId:1});
+    const game = await Game.findOne({_id:id,'players.userId':userId}, {__v:1,practice:1,ownerUserId:1}).lean();
     if (!game || (game.practice && game.ownerUserId!==userId)) return ws.close(1008);
+    if (ws.readyState!==WebSocket.OPEN) return;
     ws.gameId = id;
-    if (ws.readyState===WebSocket.OPEN)
-      ws.send(JSON.stringify({type:'init',gameId:id,revision:game.__v}));
+    let set = rooms.get(id);
+    if (!set) {
+      set = new Set();
+      rooms.set(id, set);
+    }
+    set.add(ws);
+    ws.send(JSON.stringify({type:'init',gameId:id,revision:game.__v}));
   } catch { ws.close(1011); }
 });
 
 gameEvents.on('update',(game,rev) => {
   const gameId = String(typeof game==='object' && game ? game._id : game);
+  const clients = rooms.get(gameId);
+  if (!clients || !clients.size) return;
   const revision = typeof game==='object' && game ? game.__v : rev;
   const payload = {type:'update',gameId,revision};
   if (typeof game==='object' && game?.style) payload.style = true;
   const message = JSON.stringify(payload);
-  for (const client of wss.clients)
-    if (client.gameId===gameId && client.readyState===WebSocket.OPEN) client.send(message);
+  for (const client of clients)
+    if (client.readyState===WebSocket.OPEN) client.send(message);
 });
 
 // Start the server

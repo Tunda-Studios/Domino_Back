@@ -1,6 +1,6 @@
 # Repository root
 
-- `server.js` handles HTTP startup, `/health`, security headers, WebSocket subscriptions and update events.
+- `server.js` handles HTTP startup, `/health`, security headers, WebSocket subscriptions (indexed per-room in a `Map<gameId, Set<ws>>`) and targeted update broadcasts.
 - `config.js` loads `PORT` and `MONGO_CONN_URL` from environment variables.
 - `catalog.seed.json` defines the default `domino_settings` (`_id: "shop"`) document: rewards, bots, themes, 5 effects with subtitles, wardrobe schema/pricing, rubyPacks, gameplay `rules`, and chat `moderation`.
 - `launch-connected.cjs` launches local Windows builds after probing `/health`.

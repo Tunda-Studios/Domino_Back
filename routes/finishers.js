@@ -110,7 +110,7 @@ function snapshot(item,earned,account,c) {
     equippedPlacement:c.placements[item?.equippedPlacement]?.enabled?item.equippedPlacement:0};
 }
 router.get('/',async(req,res)=>{
-  const [earned,item,base]=await Promise.all([earnings(req.userId),Inventory.findById(req.userId),catalog()]);
+  const [earned,item,base]=await Promise.all([earnings(req.userId),Inventory.findById(req.userId).lean(),catalog()]);
   const c=effectCatalog(req,base);
   res.json(snapshot(item,earned,req.storeAccount,c));
 });
@@ -165,9 +165,11 @@ router.post('/',async(req,res)=>{
      !Number.isInteger(id) || !entry?.enabled || (!equipAction && !entry.price)))
     return res.status(400).json({error:'Item unavailable'});
   const _id=req.userId;
-  const earned=await earnings(_id);
-  const current=await Inventory.findOneAndUpdate({_id},{$setOnInsert:{owned:[0],equipped:0,spent:0}},
-    {upsert:true,new:true});
+  const [earned,current]=await Promise.all([
+    earnings(_id),
+    Inventory.findOneAndUpdate({_id},{$setOnInsert:{owned:[0],equipped:0,spent:0}},
+      {upsert:true,new:true}).lean()
+  ]);
   let item;
   if(action==='character'){
     const {character,quote}=req.body;
@@ -188,7 +190,7 @@ router.post('/',async(req,res)=>{
       }
       update.$addToSet={clothing:{$each:order.items}};
     }
-    item=await Inventory.findOneAndUpdate(filter,update,{new:true});
+    item=await Inventory.findOneAndUpdate(filter,update,{new:true}).lean();
     if(item && order.cost){
       await recordTransaction({
         userId:_id,type:'buy_clothing',currency:order.currency,amount:-order.cost,
@@ -202,7 +204,7 @@ router.post('/',async(req,res)=>{
     // Compare the previously read day so overlapping requests credit once.
     const credited=claimed?null:await Inventory.findOneAndUpdate(
       {_id,claimDay:current.claimDay??null},
-      {$set:{claimDay:today,claimIndex:index,claimAmount:amount},$inc:{dailyTotal:amount}},{new:true});
+      {$set:{claimDay:today,claimIndex:index,claimAmount:amount},$inc:{dailyTotal:amount}},{new:true}).lean();
     if(credited){
       item=credited;
       await recordTransaction({
@@ -211,20 +213,20 @@ router.post('/',async(req,res)=>{
         itemName:'Daily sign-in day '+(index+1),meta:{dayIndex:index,claimDay:today}
       });
     } else {
-      item=claimed?current:await Inventory.findById(_id);
+      item=claimed?current:await Inventory.findById(_id).lean();
     }
   } else if(action==='themes'){
     const owned=union(free(c.themes),current.themes);
     if(!Array.isArray(seatThemes)||seatThemes.length!==4||
        !seatThemes.every(i=>owned.includes(i)&&c.themes[i]?.enabled))
       return res.status(400).json({error:'Choose owned themes'});
-    item=await Inventory.findByIdAndUpdate(_id,{$set:{seatThemes}},{new:true});
+    item=await Inventory.findByIdAndUpdate(_id,{$set:{seatThemes}},{new:true}).lean();
   } else if(action==='equip'){
     if(union(free(c.effects),current.owned).includes(id))
-      item=await Inventory.findByIdAndUpdate(_id,{$set:{equipped:id}},{new:true});
+      item=await Inventory.findByIdAndUpdate(_id,{$set:{equipped:id}},{new:true}).lean();
   } else if(action==='equipPlacement'){
     if(union(free(c.placements),current.placements).includes(id))
-      item=await Inventory.findByIdAndUpdate(_id,{$set:{equippedPlacement:id}},{new:true});
+      item=await Inventory.findByIdAndUpdate(_id,{$set:{equippedPlacement:id}},{new:true}).lean();
   } else {
     const {price,currency}=entry;
     if((req.profile || req.body.quote) && (req.body.quote?.price!==price || req.body.quote?.currency!==currency))
@@ -236,7 +238,7 @@ router.post('/',async(req,res)=>{
     const update={$addToSet:{[field]:id},$inc:charge};
     if(placement) update.$set={equippedPlacement:id};
     else if(!theme) update.$set={equipped:id};
-    item=await Inventory.findOneAndUpdate({_id,[field]:{$ne:id},...balance},update,{new:true});
+    item=await Inventory.findOneAndUpdate({_id,[field]:{$ne:id},...balance},update,{new:true}).lean();
     if(item){
       await recordTransaction({
         userId:_id,type:theme?'buy_theme':placement?'buy_placement':'buy_effect',currency,amount:-price,

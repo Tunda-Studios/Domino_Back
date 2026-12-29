@@ -18,9 +18,44 @@ function recap(game,userId){
 }
 
 async function unread(userId){
-  const games=await Game.find({mode:'cutthroat',practice:false,'players.userId':userId,'moves.0':{$exists:true}})
+  const games=await Game.find({
+    mode:'cutthroat',
+    practice:false,
+    'players.userId':userId,
+    'moves.0':{$exists:true},
+    $expr:{
+      $gt:[
+        {$size:'$moves'},
+        {
+          $ifNull:[
+            {
+              $arrayElemAt:[
+                {
+                  $map:{
+                    input:{
+                      $filter:{
+                        input:'$players',
+                        as:'p',
+                        cond:{$eq:['$$p.userId',userId]}
+                      }
+                    },
+                    as:'p',
+                    in:'$$p.seenMoves'
+                  }
+                },
+                0
+              ]
+            },
+            0
+          ]
+        }
+      ]
+    }
+  })
     .select('players.userId players.displayName players.seenMoves mode moves status phase currentTurnIndex turnDeadline')
-    .sort({lastMoveAt:-1}).lean();
+    .sort({lastMoveAt:-1})
+    .limit(50)
+    .lean();
   return games.map(g=>recap(g,userId)).filter(Boolean);
 }
 module.exports={recap,unread};
