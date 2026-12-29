@@ -71,9 +71,14 @@ function resetClock(game) {
       ? new Date(Date.now()+1000*game.turnSeconds) : undefined;
 }
 
-async function playMove({ gameId, userId, tile, end, action, revision }) {
+async function playMove({ gameId, userId, tile, end, action, revision, isAccount = true }) {
   const game = await Game.findById(gameId);
   if (!game) throw new Error("Game not found");
+  if (!game.practice && !isAccount) {
+    const err = new Error('Create an account to play live matches and with friends.');
+    err.status = 401;
+    throw err;
+  }
 
   const rules = getRules(game.mode);
 

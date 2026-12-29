@@ -72,7 +72,14 @@ function effectCatalog(req,c) {
   return {...c,effects:c.effects.slice(0,Math.min(n,c.effects.length))};
 }
 const COSMETIC_ACTIONS=new Set(['equip','buy','equipPlacement','buyPlacement','themes','buyTheme','character']);
+const STYLE_CACHE_TTL_MS=60000;
+const STYLE_CACHE_MAX=2000;
+const styleCache=new Map();
+function invalidateStyle(userId){
+  if(userId) styleCache.delete(userId);
+}
 function notifyCosmeticChange(userId){
+  invalidateStyle(userId);
   Game.find({status:{$in:['waiting','in_progress']},'players.userId':userId})
     .select('_id __v')
     .lean()
@@ -244,5 +251,39 @@ router.post('/',async(req,res)=>{
   if(COSMETIC_ACTIONS.has(action)) notifyCosmeticChange(req.userId);
   res.json(snapshot(item,earned,req.storeAccount,c));
 });
-router.styles=async ids=>Inventory.find({_id:{$in:ids}},'seatThemes equipped equippedPlacement character').lean();
+router.invalidateStyle=invalidateStyle;
+router.styles=async ids=>{
+  const unique=[...new Set((ids||[]).filter(Boolean))];
+  if(!unique.length) return [];
+  const now=Date.now();
+  const results=[];
+  const missing=[];
+  for(const id of unique){
+    const entry=styleCache.get(id);
+    if(entry && now<entry.expiresAt){
+      if(entry.value) results.push(entry.value);
+    } else {
+      if(entry) styleCache.delete(id);
+      missing.push(id);
+    }
+  }
+  if(missing.length){
+    const docs=await Inventory.find({_id:{$in:missing}},'seatThemes equipped equippedPlacement character').lean();
+    const byId=new Map(docs.map(d=>[d._id,d]));
+    const fillTime=Date.now();
+    if(styleCache.size+missing.length>STYLE_CACHE_MAX){
+      for(const [k,v] of styleCache) if(v.expiresAt<=fillTime) styleCache.delete(k);
+      while(styleCache.size+missing.length>STYLE_CACHE_MAX && styleCache.size){
+        styleCache.delete(styleCache.keys().next().value);
+      }
+    }
+    const expiresAt=fillTime+STYLE_CACHE_TTL_MS;
+    for(const id of missing){
+      const doc=byId.get(id)||null;
+      styleCache.set(id,{value:doc,expiresAt});
+      if(doc) results.push(doc);
+    }
+  }
+  return results;
+};
 module.exports=router;

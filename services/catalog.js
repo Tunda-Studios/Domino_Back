@@ -115,7 +115,7 @@ async function upgradeCoins(c){
   return await Settings.findOneAndUpdate(filter,{$set:set},{new:true}).lean() ||
     await Settings.findById('shop').lean();
 }
-async function catalog(){
+async function loadCatalog(){
   const c=await upgradeCoins(await backfill(await Settings.findById('shop').lean() || await Settings.findOneAndUpdate(
     {_id:'shop'},{$setOnInsert:defaults},{upsert:true,new:true}).lean()));
   if(!Array.isArray(c.dailyCoins)||c.dailyCoins.length!==7||!c.dailyCoins.every(n=>valid(n)&&n>0))
@@ -177,6 +177,35 @@ async function catalog(){
     throw Error('Invalid moderation configuration');
   return c;
 }
+function getCacheTtlMs(){
+  if(process.env.CATALOG_CACHE_TTL_MS!==undefined){
+    const parsed=Number(process.env.CATALOG_CACHE_TTL_MS);
+    return Number.isFinite(parsed)&&parsed>=0 ? parsed : 0;
+  }
+  return process.env.DOMINO_TEST_MONGO_PORT ? 0 : 30000;
+}
+let cachedCatalog=null;
+let cachedUntil=0;
+let inFlight=null;
+function invalidateCatalog(){
+  cachedCatalog=null;
+  cachedUntil=0;
+}
+async function catalog(){
+  const ttl=getCacheTtlMs();
+  const now=Date.now();
+  if(ttl>0 && cachedCatalog && now<cachedUntil) return cachedCatalog;
+  if(inFlight) return inFlight;
+  inFlight=(async()=>{
+    const c=await loadCatalog();
+    if(ttl>0){
+      cachedCatalog=c;
+      cachedUntil=Date.now()+ttl;
+    }
+    return c;
+  })().finally(()=>{ inFlight=null; });
+  return inFlight;
+}
 // Old games predate per-round accounting. Preserve the rates they originally used.
 function prior(rounds,wins){return rounds*10+wins*15;}
-module.exports={catalog,prior};
+module.exports={catalog,invalidateCatalog,prior};

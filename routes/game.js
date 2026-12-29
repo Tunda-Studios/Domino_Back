@@ -166,14 +166,11 @@ router.post('/games/:id/start', requireAccount, async (req, res) => {
 });
 
 router.post('/games/:id/move', async (req, res) => {
-   try {
-    if (!req.profile) {
-      const target = await Game.findById(req.params.id, 'practice').lean();
-      if (target && !target.practice)
-        return res.status(401).json({ error: 'Create an account to play live matches and with friends.' });
-    }
+  try {
     const {tile,end,action,revision} = req.body;
-    const game = await gameService.playMove({gameId:req.params.id,userId:req.userId,tile,end,action,revision});
+    const game = await gameService.playMove({
+      gameId:req.params.id,userId:req.userId,tile,end,action,revision,isAccount:Boolean(req.profile)
+    });
     const next = game.players[game.currentTurnIndex];
     if (game.phase==='playing' && !game.practice && next && next.userId!==req.userId && game.status==='in_progress')
       notifyTurn(next.userId,game);
@@ -181,7 +178,7 @@ router.post('/games/:id/move', async (req, res) => {
     res.json(await view(game,req.userId));
   }
   catch (e) {
-    res.status(400).json({ error: e.message });
+    res.status(e.status || 400).json({ error: e.message });
   }
 });
 

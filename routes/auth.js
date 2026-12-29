@@ -31,12 +31,47 @@ function profile(user) {
   return {id:'acct-'+user._id,displayName:user.displayName,email:user.email,
     linked:user.providers.map(p=>p.provider),preferences:defaultPreferences(user.preferences)};
 }
+const SESSION_CACHE_TTL_MS=5000;
+const SESSION_CACHE_MAX=2000;
+const sessionCache=new Map();
+function invalidateSession(sessionId){
+  if(sessionId) sessionCache.delete(sessionId);
+}
+function invalidateUserSessions(objectId){
+  const target=String(objectId);
+  for(const [k,v] of sessionCache) if(v.userId===target) sessionCache.delete(k);
+}
 async function resolve(header) {
   if(!/^Bearer sess_[a-f0-9]{64}$/.test(header||'')) return null;
-  const session=await Session.findOne({_id:digest(header.slice(7)),expires:{$gt:new Date()}})
-    .populate('user','displayName email providers isVerified sessionVersion preferences bannedUntil mutedUntil');
+  const id=digest(header.slice(7));
+  const now=Date.now();
+  const cached=sessionCache.get(id);
+  if(cached){
+    if(now<cached.expiresAt){
+      const {session}=cached;
+      if(session.expires && new Date(session.expires).getTime()<=now){
+        sessionCache.delete(id);
+        return null;
+      }
+      if(session.user.bannedUntil && new Date(session.user.bannedUntil).getTime()>now){
+        sessionCache.delete(id);
+        return null;
+      }
+      return session;
+    }
+    sessionCache.delete(id);
+  }
+  const session=await Session.findOne({_id:id,expires:{$gt:new Date(now)}})
+    .populate('user','displayName email providers isVerified sessionVersion preferences bannedUntil mutedUntil')
+    .lean();
   if(!session?.user?.isVerified || session.version!==session.user.sessionVersion) return null;
-  if(session.user.bannedUntil && session.user.bannedUntil>new Date()) return null;
+  if(session.user.bannedUntil && new Date(session.user.bannedUntil).getTime()>now) return null;
+  session.id=session._id;
+  if(sessionCache.size>=SESSION_CACHE_MAX){
+    for(const [k,v] of sessionCache) if(v.expiresAt<=now) sessionCache.delete(k);
+    if(sessionCache.size>=SESSION_CACHE_MAX) sessionCache.delete(sessionCache.keys().next().value);
+  }
+  sessionCache.set(id,{session,userId:String(session.user._id),expiresAt:now+SESSION_CACHE_TTL_MS});
   return session;
 }
 async function identify(req,res,next) {
@@ -129,6 +164,7 @@ router.post(['/reset-password','/reset-password/:token'],limit,require('express'
     {$set:{password:hash},$inc:{sessionVersion:1},$unset:{passwordResetToken:1,passwordResetExpires:1}});
   if(!user)return reply(400,invalid);
   await Session.deleteMany({user:user._id});
+  invalidateUserSessions(user._id);
   return reply(200,'Return to Dominos Cut-Throat and sign in with your new password.');
 });
 
@@ -175,6 +211,7 @@ router.post('/preferences',async(req,res)=>{
   if(!Object.keys(update).length) return res.json({preferences:req.profile.preferences});
   const user=await User.findByIdAndUpdate(req.userId.slice(5),{$set:update},{new:true,projection:{preferences:1}}).lean();
   if(!user) return res.sendStatus(404);
+  invalidateUserSessions(req.userId.slice(5));
   res.json({preferences:defaultPreferences(user.preferences)});
 });
 router.post('/push-token',async(req,res)=>{
@@ -216,6 +253,8 @@ async function deleteUserAccount(objectId){
     User.updateMany({blockedUsers:acctId},{$pull:{blockedUsers:acctId}}),
     User.deleteOne({_id:objectId})
   ]);
+  invalidateUserSessions(objectId);
+  require('./finishers').invalidateStyle?.(acctId);
 }
 router.post('/delete-account',limit,async(req,res)=>{
   const password=typeof req.body?.password==='string'?req.body.password:'';
@@ -228,6 +267,7 @@ router.post('/delete-account',limit,async(req,res)=>{
 });
 router.post('/logout',async(req,res)=>{
   await Session.deleteOne({_id:req.sessionId});
+  invalidateSession(req.sessionId);
   res.sendStatus(204);
 });
 router.use((error,req,res,next)=>res.status(500).json({error:'Account service unavailable.'}));

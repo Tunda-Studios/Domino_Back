@@ -93,4 +93,6 @@ const GameSchema = new mongoose.Schema({
 
 }, { timestamps: true, optimisticConcurrency: true } );
 
+GameSchema.index({ 'players.userId': 1, updatedAt: -1 });
+
 module.exports = mongoose.model('Game', GameSchema);
