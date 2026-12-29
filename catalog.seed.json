@@ -1,6 +1,6 @@
 {
   "dailyCoins": [5, 5, 10, 10, 15, 15, 25],
-  "coinEconomyVersion": 2,
+  "coinEconomyVersion": 3,
   "roundReward": 5,
   "winBonus": 20,
   "bots": [
@@ -120,15 +120,15 @@
       "name": "Super Slam",
       "subtitle": "Table break",
       "enabled": true,
-      "price": 0,
-      "currency": "free"
+      "price": 1500,
+      "currency": "Coins"
     },
     {
       "name": "Raise the Roof",
       "subtitle": "Raise the Roof",
       "enabled": true,
-      "price": 0,
-      "currency": "free"
+      "price": 2000,
+      "currency": "Coins"
     }
   ],
   "placements": [

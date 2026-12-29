@@ -20,6 +20,10 @@ function legacy(){
   for(const entry of [...old.placements,...old.effects,...old.themes]){
     if(Object.hasOwn(prices,entry.name)) entry.price=prices[entry.name];
   }
+  for(const id of [3,4]){
+    old.effects[id].price=0;
+    old.effects[id].currency='free';
+  }
   return old;
 }
 
@@ -30,7 +34,9 @@ test('new defaults and fixed historical formula',()=>{
   assert.deepEqual(seed.wardrobe.prices,[75,100,100,75]);
   const prices=list=>list.filter(e=>e.currency==='Coins').map(e=>e.price);
   assert.deepEqual(prices(seed.themes),[350,200,500,750,1100]);
-  assert.deepEqual(prices(seed.effects),[500]);
+  assert.deepEqual(prices(seed.effects),[500,60,1500,2000]);
+  assert.deepEqual([seed.effects[3].name,seed.effects[3].price,seed.effects[3].currency],['Super Slam',1500,'Coins']);
+  assert.deepEqual([seed.effects[4].name,seed.effects[4].price,seed.effects[4].currency],['Raise the Roof',2000,'Coins']);
   assert.deepEqual(prices(seed.placements),[250,400]);
 });
 
@@ -64,8 +70,21 @@ test('local catalog upgrade, historical earnings and account purchases',
   assert.deepEqual(after.effects[1],custom.effects[1]);
   assert.deepEqual(after.placements[1],custom.placements[1]);
   assert.deepEqual(after.wardrobe.prices,[19,100,100,75]);
+  assert.equal(after.coinEconomyVersion,3);
+  assert.deepEqual([after.effects[3].price,after.effects[3].currency],[1500,'Coins']);
+  assert.deepEqual([after.effects[4].price,after.effects[4].currency],[2000,'Coins']);
+  const liveV2=structuredClone(seed);
+  liveV2._id='shop';
+  liveV2.coinEconomyVersion=2;
+  liveV2.effects[3]={...liveV2.effects[3],price:999,currency:'Coins'};
+  liveV2.effects[4]={...liveV2.effects[4],price:0,currency:'free'};
+  await config.replaceOne({_id:'shop'},liveV2);
+  const afterV2=await catalog();
+  assert.equal(afterV2.coinEconomyVersion,3);
+  assert.deepEqual([afterV2.effects[3].price,afterV2.effects[3].currency],[999,'Coins']);
+  assert.deepEqual([afterV2.effects[4].price,afterV2.effects[4].currency],[2000,'Coins']);
   await config.deleteOne({_id:'shop'});
-  assert.equal((await catalog()).coinEconomyVersion,2);
+  assert.equal((await catalog()).coinEconomyVersion,3);
 
   const app=express();
   app.use(express.json(),(req,res,next)=>{req.userId=account;req.profile={id:account};next();},shop);

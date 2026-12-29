@@ -78,42 +78,60 @@ async function backfill(c){
   await backfillSection(c,'moderation');
   return c;
 }
-// Apply the first Coin rebalance once. Compare the fields we observed so an
-// operator edit between the read and write cannot be overwritten.
+// Apply Coin economy migrations once per version. Compare the fields we observed
+// so an operator edit between the read and write cannot be overwritten.
 async function upgradeCoins(c){
-  if(c.coinEconomyVersion!==undefined && c.coinEconomyVersion!==1) return c;
-  const filter={_id:'shop',coinEconomyVersion:c.coinEconomyVersion??{$exists:false}};
-  const set={coinEconomyVersion:2};
-  if(c.roundReward===10 && c.winBonus===15){
-    Object.assign(filter,{roundReward:10,winBonus:15});
-    Object.assign(set,{roundReward:defaults.roundReward,winBonus:defaults.winBonus});
+  if(c.coinEconomyVersion===undefined || c.coinEconomyVersion===1){
+    const filter={_id:'shop',coinEconomyVersion:c.coinEconomyVersion??{$exists:false}};
+    const set={coinEconomyVersion:2};
+    if(c.roundReward===10 && c.winBonus===15){
+      Object.assign(filter,{roundReward:10,winBonus:15});
+      Object.assign(set,{roundReward:defaults.roundReward,winBonus:defaults.winBonus});
+    }
+    const oldPrices={
+      themes:{5:40,7:35,8:50,9:65,10:90},
+      effects:{1:30},
+      placements:{1:20,2:35}
+    };
+    for(const [kind,prices] of Object.entries(oldPrices)){
+      for(const [id,oldPrice] of Object.entries(prices)){
+        const current=c[kind]?.[id], target=defaults[kind][id];
+        if(current?.currency!=='Coins' || current.price!==oldPrice || current.name!==target.name) continue;
+        const path=`${kind}.${id}`;
+        filter[path+'.name']=current.name;
+        filter[path+'.currency']='Coins';
+        filter[path+'.price']=oldPrice;
+        set[path+'.price']=target.price;
+      }
+    }
+    if(c.wardrobe?.currency==='Coins' && Array.isArray(c.wardrobe.prices)){
+      [10,15,15,10].forEach((oldPrice,i)=>{
+        if(c.wardrobe.prices[i]!==oldPrice) return;
+        filter['wardrobe.currency']='Coins';
+        filter['wardrobe.prices.'+i]=oldPrice;
+        set['wardrobe.prices.'+i]=defaults.wardrobe.prices[i];
+      });
+    }
+    c=await Settings.findOneAndUpdate(filter,{$set:set},{new:true}).lean() ||
+      await Settings.findById('shop').lean();
   }
-  const oldPrices={
-    themes:{5:40,7:35,8:50,9:65,10:90},
-    effects:{1:30},
-    placements:{1:20,2:35}
-  };
-  for(const [kind,prices] of Object.entries(oldPrices)){
-    for(const [id,oldPrice] of Object.entries(prices)){
-      const current=c[kind]?.[id], target=defaults[kind][id];
-      if(current?.currency!=='Coins' || current.price!==oldPrice || current.name!==target.name) continue;
-      const path=`${kind}.${id}`;
+  if(c.coinEconomyVersion===2){
+    const filter={_id:'shop',coinEconomyVersion:2};
+    const set={coinEconomyVersion:3};
+    for(const id of [3,4]){
+      const current=c.effects?.[id], target=defaults.effects[id];
+      if(current?.currency!=='free' || current.price!==0 || current.name!==target.name) continue;
+      const path=`effects.${id}`;
       filter[path+'.name']=current.name;
-      filter[path+'.currency']='Coins';
-      filter[path+'.price']=oldPrice;
+      filter[path+'.currency']='free';
+      filter[path+'.price']=0;
+      set[path+'.currency']=target.currency;
       set[path+'.price']=target.price;
     }
+    c=await Settings.findOneAndUpdate(filter,{$set:set},{new:true}).lean() ||
+      await Settings.findById('shop').lean();
   }
-  if(c.wardrobe?.currency==='Coins' && Array.isArray(c.wardrobe.prices)){
-    [10,15,15,10].forEach((oldPrice,i)=>{
-      if(c.wardrobe.prices[i]!==oldPrice) return;
-      filter['wardrobe.currency']='Coins';
-      filter['wardrobe.prices.'+i]=oldPrice;
-      set['wardrobe.prices.'+i]=defaults.wardrobe.prices[i];
-    });
-  }
-  return await Settings.findOneAndUpdate(filter,{$set:set},{new:true}).lean() ||
-    await Settings.findById('shop').lean();
+  return c;
 }
 async function loadCatalog(){
   const c=await upgradeCoins(await backfill(await Settings.findById('shop').lean() || await Settings.findOneAndUpdate(
