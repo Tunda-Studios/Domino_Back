@@ -276,7 +276,7 @@
     "maxPip": 6,
     "quickSeconds": 300,
     "blitzSeconds": 60,
-    "privateTimers": [86400, 3600, 300, 60],
+    "privateTimers": [86400, 36000, 3600, 300, 60],
     "seatOptions": [2, 3, 4],
     "leaderboardLimit": 5
   },

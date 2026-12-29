@@ -103,6 +103,15 @@ async function backfill(c){
     c.rubyPacks=(updated||await Settings.findById('shop').lean()).rubyPacks;
   }
   await backfillSection(c,'rules');
+  if(Array.isArray(c.rules?.privateTimers) && !c.rules.privateTimers.includes(36000)){
+    const timers=c.rules.privateTimers;
+    const isStandard=timers.length===4 && [86400,3600,300,60].every((v,i)=>timers[i]===v);
+    const updated=await Settings.findOneAndUpdate(
+      {_id:'shop','rules.privateTimers':isStandard?timers:{$ne:36000}},
+      isStandard?{$set:{'rules.privateTimers':defaults.rules.privateTimers}}:{$addToSet:{'rules.privateTimers':36000}},
+      {new:true}).lean();
+    c.rules=(updated||await Settings.findById('shop').lean()).rules;
+  }
   await backfillSection(c,'moderation');
   return c;
 }

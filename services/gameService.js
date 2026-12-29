@@ -14,7 +14,8 @@ async function createGame({ mode, ownerUserId, ownerName, maxPlayers, turnSecond
   const duration = turnSeconds ?? ruleConfig.privateTimers[0];
   const rule = normalizeMatchRule(matchRule);
   if (mode==='cutthroat' && !ruleConfig.seatOptions.includes(maxPlayers)) throw Error('Choose two to four seats');
-  if (!ruleConfig.privateTimers.includes(duration)) throw Error('Invalid turn duration');
+  if (!Number.isSafeInteger(duration) || duration < 30 || duration > 604800)
+    throw Error('Turn duration must be between 30 seconds and 7 days');
   const game = new Game({
     turnSeconds: duration,
     mode,
