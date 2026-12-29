@@ -2,11 +2,14 @@ const { spawn } = require('node:child_process');
 const path = require('node:path');
 const { existsSync } = require('node:fs');
 const { setTimeout: wait } = require('node:timers/promises');
-const PORT=3022; // Keep the older practice server available during the upgrade.
+// Read launcher settings without exporting .env credentials to the game process.
+const env={...process.env};
+require('dotenv').config({path:path.join(__dirname,'.env'),processEnv:env,quiet:true});
+const {host,port,origin}=require('./helpers/endpoints').endpoints(env,true);
 
 async function ready() {
   try {
-    const res = await fetch('http://127.0.0.1:'+PORT+'/health',{signal:AbortSignal.timeout(1500)});
+    const res = await fetch(origin+'/health',{signal:AbortSignal.timeout(1500)});
     return res.ok && (await res.json()).mongoStatus === 'connected';
   } catch { return false; }
 }
@@ -17,7 +20,7 @@ async function launch() {
   if (!await ready()) {
     console.log('Waiting for Dominos Cut-Throat and MongoDB...');
     const server = spawn(process.execPath,['server.js'],{
-      env:{...process.env,PORT:String(PORT),HOST:'127.0.0.1'},cwd:__dirname, windowsHide:true, detached:true, stdio:'ignore'
+      env:{...process.env,PORT:String(port),HOST:host},cwd:__dirname, windowsHide:true, detached:true, stdio:'ignore'
     });
     server.unref();
     for (let i=0; i<60 && !await ready(); i++) await wait(1000);
@@ -27,7 +30,7 @@ async function launch() {
   const four=process.argv.includes('--four');
   for(let seat=1;seat<=(four?4:1);seat++){
     const profile=four?['-dominoProfile','local-seat-'+seat]:[];
-    const player = spawn(exe,[...profile,'-dominoPort',String(PORT),'-screen-fullscreen','0','-screen-width',four?'900':'1280','-screen-height',four?'540':'720',
+    const player = spawn(exe,[...profile,'-dominoHost',host,'-dominoPort',String(port),'-screen-fullscreen','0','-screen-width',four?'900':'1280','-screen-height',four?'540':'720',
     '-logFile',path.join(path.dirname(exe),four?'seat-'+seat+'.log':'startup.log')],{
     cwd:path.dirname(exe), detached:true, stdio:'ignore'
   });

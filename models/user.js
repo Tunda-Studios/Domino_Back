@@ -84,6 +84,7 @@ const userSchema = new mongoose.Schema(
       avatar: { type: Number, default: 0, min: 0, max: 3 },
       highlightMoves: { type: Boolean, default: true },
       showFinishers: { type: Boolean, default: true },
+      showPlacements: Boolean,
       dailyReminders: { type: Boolean, default: true },
       soundEnabled: { type: Boolean, default: true },
     },

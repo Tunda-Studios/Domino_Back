@@ -1,4 +1,5 @@
 const nodemailer=require('nodemailer');
+const {accountOrigin}=require('../helpers/endpoints');
 const {readFileSync}=require('node:fs');
 
 function settings(){
@@ -11,11 +12,7 @@ function settings(){
     pass:value('BREVO_SMTP_PASSWORD'),key:env.BREVO_API_KEY};
 }
 function base(){
-  const url=new URL(process.env.DOMINO_PUBLIC_URL||'http://127.0.0.1:'+(process.env.PORT||3000));
-  const local=['127.0.0.1','localhost'].includes(url.hostname);
-  if((url.protocol!=='https:' && !(local && url.protocol==='http:')) ||
-    (local && process.env.NODE_ENV==='production')) throw Error('Set DOMINO_PUBLIC_URL');
-  return url.origin+'/api/auth';
+  return accountOrigin(process.env)+'/api/auth';
 }
 async function deliver(to,kind,token){
   const reset=kind==='reset-password';

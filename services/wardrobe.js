@@ -1,24 +1,29 @@
 // Look indices: complexion, hairstyle, hair colour, eyes, facial hair, glasses,
-// then hat, shirt, pants, shoes, watch and chain.
+// then hat, shirt, pants, shoes, watch, chain and bangles.
 // Apparel codes: slots 0..3 (hat..shoes) use 0 classic, 1..paidNations paid styles;
-// slots 4..5 (watch, chain) use non-overlapping IDs 100 + (slot - 4) * 16 + choice.
-const defaultSizes=[6,6,5,4,3,3,3,3,3,3,3,3];
+// slots 4..6 use non-overlapping IDs 100 + (slot - 4) * 16 + choice.
+const defaultSizes=require('../catalog.seed.json').wardrobe.choices.map(list=>list.length);
 const prices=require('../catalog.seed.json').wardrobe.prices;
+function normalize(look,previous=[]){
+  if(!Array.isArray(look) || ![10,12].includes(look.length)) return look;
+  return [...look,...defaultSizes.slice(look.length).map((_,i)=>previous?.[look.length+i]??0)];
+}
 function quote(look,owned=[],config=null){
-  const sizes=Array.isArray(config?.choices) && config.choices.length===12 &&
+  const sizes=Array.isArray(config?.choices) && config.choices.length===defaultSizes.length &&
     config.choices.every(list=>Array.isArray(list) && list.length>0)
     ? config.choices.map(list=>list.length)
     : defaultSizes;
-  if(!Array.isArray(look) || (look.length!==0 && look.length!==10 && look.length!==sizes.length)) return null;
-  const normalized=look.length===10 ? [...look,0,0] : look;
+  const normalized=normalize(look);
+  if(!Array.isArray(normalized) || (normalized.length!==0 && normalized.length!==sizes.length)) return null;
   if(normalized.some((v,i)=>!Number.isInteger(v)||v<0||v>=sizes[i])) return null;
-  const slotPrices=Array.isArray(config?.prices) && config.prices.length===6 ? config.prices : prices;
+  const slotPrices=Array.isArray(config?.prices) && config.prices.length===prices.length ? config.prices : prices;
   const currency=config?.currency==='Rubies' ? 'Rubies' : 'Coins';
-  const paidNations=Math.max(1,(Array.isArray(config?.nations) && config.nations.length>=2 ? config.nations.length : 3)-1);
   const items=[];
   let cost=0;
   normalized.slice(6).forEach((choice,slot)=>{
-    const id=slot<4 ? slot*paidNations+choice : 100+(slot-4)*16+choice;
+    // IDs 1..8 are permanent. Never derive ownership from the catalog length.
+    const id=slot>=4 ? 100+(slot-4)*16+choice :
+      choice<=2 ? slot*2+choice : 1000+slot*100+choice;
     if(choice && !owned.includes(id)){
       items.push(id);
       cost+=slotPrices[slot];
@@ -26,4 +31,4 @@ function quote(look,owned=[],config=null){
   });
   return {items,cost,currency};
 }
-module.exports={prices,quote};
+module.exports={prices,quote,normalize};

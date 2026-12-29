@@ -4,6 +4,7 @@ const Game = require('../models/game');
 const gameEvents = require("../events/gameEvents");
 const notifyTurn  = require('../helpers/notifs');
 const { catalog } = require('../services/catalog');
+const wardrobe=require('../services/wardrobe');
 
 router.use((req,res,next) => {
   if (!req.userId) return res.status(401).json({error:'Missing x-user-id'});
@@ -53,7 +54,8 @@ async function view(game,userId,ctx) {
       p.theme=c.themes[theme]?.enabled?theme:0;
       p.effect=c.effects[effect]?.enabled?effect:0;
       p.placement=c.placements[placement]?.enabled?placement:0;
-      p.character=style?.character||[];
+      p.word=c.words[style?.equippedWord]?.enabled && style.words?.includes(style.equippedWord)?style.equippedWord:0;
+      p.character=wardrobe.normalize(style?.character||[]);
     }
   }
   state.viewerIndex=state.players.findIndex(p=>p.userId===userId);

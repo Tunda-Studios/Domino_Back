@@ -23,6 +23,7 @@ function defaultPreferences(pref={}){
     avatar:Number.isInteger(pref.avatar)&&pref.avatar>=0&&pref.avatar<=3?pref.avatar:0,
     highlightMoves:pref.highlightMoves!==false,
     showFinishers:pref.showFinishers!==false,
+    showPlacements:pref.showPlacements??(pref.showFinishers!==false),
     dailyReminders:pref.dailyReminders!==false,
     soundEnabled:pref.soundEnabled!==false
   };
@@ -205,14 +206,17 @@ router.post('/preferences',async(req,res)=>{
     if(!Number.isInteger(body.avatar)||body.avatar<0||body.avatar>3)return res.status(400).json({error:'Invalid avatar.'});
     update['preferences.avatar']=body.avatar;
   }
-  for(const key of ['highlightMoves','showFinishers','dailyReminders','soundEnabled']){
+  for(const key of ['highlightMoves','showFinishers','showPlacements','dailyReminders','soundEnabled']){
     if(body[key]!==undefined){
       if(typeof body[key]!=='boolean')return res.status(400).json({error:'Invalid preference value.'});
       update['preferences.'+key]=body[key];
     }
   }
   if(!Object.keys(update).length) return res.json({preferences:req.profile.preferences});
-  const user=await User.findByIdAndUpdate(req.userId.slice(5),{$set:update},{new:true,projection:{preferences:1}}).lean();
+  // Capture the previous combined preference before a partial finisher edit.
+  if(body.showFinishers!==undefined && body.showPlacements===undefined)
+    update['preferences.showPlacements']={$ifNull:['$preferences.showPlacements',{$ifNull:['$preferences.showFinishers',true]}]};
+  const user=await User.findByIdAndUpdate(req.userId.slice(5),[{$set:update}],{new:true,projection:{preferences:1}}).lean();
   if(!user) return res.sendStatus(404);
   invalidateUserSessions(req.userId.slice(5));
   res.json({preferences:defaultPreferences(user.preferences)});

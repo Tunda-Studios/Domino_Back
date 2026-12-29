@@ -131,6 +131,11 @@
       "currency": "Coins"
     }
   ],
+  "words": [
+    {"name":"Dominos","enabled":true,"price":0,"currency":"free"},
+    {"name":"Bomboclat!","enabled":true,"price":250,"currency":"Coins"},
+    {"name":"Rasssss!","enabled":true,"price":250,"currency":"Coins"}
+  ],
   "placements": [
     {
       "name": "Classic",
@@ -163,7 +168,7 @@
   ],
   "wardrobe": {
     "currency": "Coins",
-    "prices": [75, 100, 100, 75, 150, 200],
+    "prices": [75, 100, 100, 75, 150, 200, 150],
     "features": [
       "Skin tone",
       "Hair",
@@ -176,12 +181,45 @@
       "Pants",
       "Shoes",
       "Watch",
-      "Chain"
+      "Chain",
+      "Bangles"
     ],
     "nations": [
       "Classic",
       "Barbados",
-      "Jamaica"
+      "Jamaica",
+      "Anguilla",
+      "Antigua and Barbuda",
+      "Aruba",
+      "Bahamas",
+      "Bonaire",
+      "British Virgin Islands",
+      "Cayman Islands",
+      "Cuba",
+      "Curaçao",
+      "Dominica",
+      "Dominican Republic",
+      "Grenada",
+      "Guadeloupe",
+      "Haiti",
+      "Martinique",
+      "Montserrat",
+      "Puerto Rico",
+      "Saint Barthélemy",
+      "Saint Kitts and Nevis",
+      "Saint Lucia",
+      "Saint Martin",
+      "Saint Vincent and the Grenadines",
+      "Sint Maarten",
+      "Trinidad and Tobago",
+      "Turks and Caicos Islands",
+      "US Virgin Islands",
+      "Belize",
+      "Guyana",
+      "Suriname",
+      "Bermuda",
+      "Saba",
+      "Sint Eustatius"
     ],
     "choices": [
       ["Espresso", "Walnut", "Bronze", "Honey", "Sand", "Peach"],
@@ -190,14 +228,15 @@
       ["Brown", "Hazel", "Green", "Blue"],
       ["None", "Mustache", "Beard"],
       ["None", "Round", "Shades"],
-      ["No hat", "Barbados", "Jamaica"],
-      ["Classic", "Barbados", "Jamaica"],
-      ["Classic", "Barbados", "Jamaica"],
-      ["Classic", "Barbados", "Jamaica"],
+      ["No hat", "Barbados", "Jamaica", "Anguilla", "Antigua and Barbuda", "Aruba", "Bahamas", "Bonaire", "British Virgin Islands", "Cayman Islands", "Cuba", "Curaçao", "Dominica", "Dominican Republic", "Grenada", "Guadeloupe", "Haiti", "Martinique", "Montserrat", "Puerto Rico", "Saint Barthélemy", "Saint Kitts and Nevis", "Saint Lucia", "Saint Martin", "Saint Vincent and the Grenadines", "Sint Maarten", "Trinidad and Tobago", "Turks and Caicos Islands", "US Virgin Islands", "Belize", "Guyana", "Suriname", "Bermuda", "Saba", "Sint Eustatius"],
+      ["Classic", "Barbados", "Jamaica", "Anguilla", "Antigua and Barbuda", "Aruba", "Bahamas", "Bonaire", "British Virgin Islands", "Cayman Islands", "Cuba", "Curaçao", "Dominica", "Dominican Republic", "Grenada", "Guadeloupe", "Haiti", "Martinique", "Montserrat", "Puerto Rico", "Saint Barthélemy", "Saint Kitts and Nevis", "Saint Lucia", "Saint Martin", "Saint Vincent and the Grenadines", "Sint Maarten", "Trinidad and Tobago", "Turks and Caicos Islands", "US Virgin Islands", "Belize", "Guyana", "Suriname", "Bermuda", "Saba", "Sint Eustatius"],
+      ["Classic", "Barbados", "Jamaica", "Anguilla", "Antigua and Barbuda", "Aruba", "Bahamas", "Bonaire", "British Virgin Islands", "Cayman Islands", "Cuba", "Curaçao", "Dominica", "Dominican Republic", "Grenada", "Guadeloupe", "Haiti", "Martinique", "Montserrat", "Puerto Rico", "Saint Barthélemy", "Saint Kitts and Nevis", "Saint Lucia", "Saint Martin", "Saint Vincent and the Grenadines", "Sint Maarten", "Trinidad and Tobago", "Turks and Caicos Islands", "US Virgin Islands", "Belize", "Guyana", "Suriname", "Bermuda", "Saba", "Sint Eustatius"],
+      ["Classic", "Barbados", "Jamaica", "Anguilla", "Antigua and Barbuda", "Aruba", "Bahamas", "Bonaire", "British Virgin Islands", "Cayman Islands", "Cuba", "Curaçao", "Dominica", "Dominican Republic", "Grenada", "Guadeloupe", "Haiti", "Martinique", "Montserrat", "Puerto Rico", "Saint Barthélemy", "Saint Kitts and Nevis", "Saint Lucia", "Saint Martin", "Saint Vincent and the Grenadines", "Sint Maarten", "Trinidad and Tobago", "Turks and Caicos Islands", "US Virgin Islands", "Belize", "Guyana", "Suriname", "Bermuda", "Saba", "Sint Eustatius"],
       ["None", "Gold Watch", "Ice Watch"],
-      ["None", "Gold Chain", "Diamond Chain"]
+      ["None", "Gold Chain", "Diamond Chain"],
+      ["None", "Gold Bangles", "Ice Bangles"]
     ],
-    "defaultLook": [2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    "defaultLook": [2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
   },
   "rubyPacks": [
     {

@@ -4,6 +4,7 @@ const Settings=mongoose.model('DominoSettings',new mongoose.Schema({
   _id:String,coinEconomyVersion:Number,dailyCoins:{type:[Number],default:undefined},roundReward:Number,winBonus:Number,bots:[String],
   themes:[mongoose.Schema.Types.Mixed],effects:[mongoose.Schema.Types.Mixed],
   placements:{type:[mongoose.Schema.Types.Mixed],default:undefined},
+  words:{type:[mongoose.Schema.Types.Mixed],default:undefined},
   wardrobe:{type:mongoose.Schema.Types.Mixed,default:undefined},
   rubyPacks:{type:[mongoose.Schema.Types.Mixed],default:undefined},
   rules:{type:mongoose.Schema.Types.Mixed,default:undefined},
@@ -63,21 +64,37 @@ async function backfill(c){
     }
   }
   await backfillSection(c,'placements');
+  await backfillSection(c,'words');
+  // Only published presets can be shown. Preserve an operator's disable flag.
+  c.words=defaults.words.map((preset,id)=>({...preset,enabled:id===0 || c.words?.[id]?.enabled!==false}));
   if(Array.isArray(c.placements) && c.placements.length<defaults.placements.length){
     const updated=await Settings.findOneAndUpdate({_id:'shop',[`placements.${c.placements.length}`]:{$exists:false}},
       {$push:{placements:{$each:defaults.placements.slice(c.placements.length)}}},{new:true}).lean();
     c.placements=(updated||await Settings.findById('shop').lean()).placements;
   }
   await backfillSection(c,'wardrobe');
-  if(c.wardrobe && Array.isArray(c.wardrobe.features) && c.wardrobe.features.length===10){
+  const oldLength=c.wardrobe?.features?.length;
+  if(oldLength===10 || oldLength===12){
     const updated=await Settings.findOneAndUpdate(
-      {_id:'shop','wardrobe.features.10':{$exists:false}},
+      {_id:'shop','wardrobe.features':{$size:oldLength}},
       {$push:{
-        'wardrobe.features':{$each:defaults.wardrobe.features.slice(10)},
-        'wardrobe.choices':{$each:defaults.wardrobe.choices.slice(10)},
-        'wardrobe.defaultLook':{$each:defaults.wardrobe.defaultLook.slice(10)},
-        'wardrobe.prices':{$each:defaults.wardrobe.prices.slice(4)}
+        'wardrobe.features':{$each:defaults.wardrobe.features.slice(oldLength)},
+        'wardrobe.choices':{$each:defaults.wardrobe.choices.slice(oldLength)},
+        'wardrobe.defaultLook':{$each:defaults.wardrobe.defaultLook.slice(oldLength)},
+        'wardrobe.prices':{$each:defaults.wardrobe.prices.slice(oldLength-6)}
       }},{new:true}).lean();
+    c.wardrobe=(updated||await Settings.findById('shop').lean()).wardrobe;
+  }
+  // Append only to the original stock roster. Keep existing choice IDs.
+  const w=c.wardrobe;
+  if(w?.nations?.length===3 && w.nations[1]==='Barbados' && w.nations[2]==='Jamaica' &&
+      [6,7,8,9].every(i=>w.choices?.[i]?.length===3)){
+    const extra=defaults.wardrobe.nations.slice(3);
+    const push={'wardrobe.nations':{$each:extra}};
+    for(let i=6;i<=9;i++) push['wardrobe.choices.'+i]={$each:extra};
+    const updated=await Settings.findOneAndUpdate(
+      {_id:'shop','wardrobe.nations':w.nations,'wardrobe.choices':w.choices},
+      {$push:push},{new:true}).lean();
     c.wardrobe=(updated||await Settings.findById('shop').lean()).wardrobe;
   }
   if(c.rubyPacks===undefined){
@@ -163,12 +180,12 @@ async function loadCatalog(){
   }
   const w=c.wardrobe;
   if(!w || !['Coins','Rubies'].includes(w.currency) ||
-    !Array.isArray(w.prices) || w.prices.length!==6 || !w.prices.every(n=>valid(n)&&n>0) ||
-    !Array.isArray(w.features) || w.features.length!==12 || !w.features.every(nonEmpty) ||
+    !Array.isArray(w.prices) || w.prices.length!==7 || !w.prices.every(n=>valid(n)&&n>0) ||
+    !Array.isArray(w.features) || w.features.length!==13 || !w.features.every(nonEmpty) ||
     !Array.isArray(w.nations) || w.nations.length<2 || !w.nations.every(nonEmpty) ||
-    !Array.isArray(w.choices) || w.choices.length!==12 ||
+    !Array.isArray(w.choices) || w.choices.length!==13 ||
     !w.choices.every((list,i)=>Array.isArray(list)&&(i<6?list.length>=1:i<10?list.length===w.nations.length:list.length>=2)&&list.every(nonEmpty)) ||
-    !Array.isArray(w.defaultLook) || w.defaultLook.length!==12 ||
+    !Array.isArray(w.defaultLook) || w.defaultLook.length!==13 ||
     !w.defaultLook.every((v,i)=>Number.isInteger(v)&&v>=0&&v<w.choices[i].length))
     throw Error('Invalid wardrobe configuration');
   if(!Array.isArray(c.rubyPacks) || !c.rubyPacks.length) throw Error('Invalid ruby packs');

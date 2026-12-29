@@ -23,6 +23,8 @@ const inventory = new mongoose.Schema({
   equipped: {type:Number, default:0},
   placements: {type:[Number],default:[]},
   equippedPlacement: {type:Number, default:0},
+  words: {type:[Number],default:[]},
+  equippedWord: {type:Number,default:0},
   spent: {type:Number, default:0}, // legacy spending came entirely from gameplay
   rubies: {type:Number, default:0},
   receipts: {type:[String],default:undefined}
@@ -71,12 +73,16 @@ function effectCatalog(req,c) {
   if(!Number.isInteger(n) || n<=0) return c;
   return {...c,effects:c.effects.slice(0,Math.min(n,c.effects.length))};
 }
-const COSMETIC_ACTIONS=new Set(['equip','buy','equipPlacement','buyPlacement','themes','buyTheme','character']);
+const COSMETIC_ACTIONS=new Set(['equip','buy','equipPlacement','buyPlacement','equipWord','buyWord','themes','buyTheme','character']);
 const STYLE_CACHE_TTL_MS=60000;
 const STYLE_CACHE_MAX=2000;
 const styleCache=new Map();
+let styleRevision=0;
 function invalidateStyle(userId){
-  if(userId) styleCache.delete(userId);
+  if(userId){
+    styleRevision++;
+    styleCache.delete(userId);
+  }
 }
 function notifyCosmeticChange(userId){
   invalidateStyle(userId);
@@ -96,12 +102,14 @@ function snapshot(item,earned,account,c) {
   const themes=union(free(c.themes),item?.themes);
   const owned=union(free(c.effects),item?.owned);
   const ownedPlacements=union(free(c.placements),item?.placements);
+  const ownedWords=union(free(c.words),item?.words);
   // IAP disabled for v1.0: const packs=activePacks(c);
   const clothingPrices=c.wardrobe?.prices||wardrobe.prices;
   const clothingCurrency=c.wardrobe?.currency||'Coins';
-  return {character:item?.character||[],clothing:item?.clothing||[],clothingPrices,clothingCurrency,
+  return {character:wardrobe.normalize(item?.character||[]),clothing:item?.clothing||[],clothingPrices,clothingCurrency,
     catalog:c,prices:c.effects.map(e=>e.price),themePrices:c.themes.map(e=>e.price),
     placementPrices:c.placements.map(p=>p.price),
+    ownedWords,equippedWord:c.words[item?.equippedWord]?.enabled && ownedWords.includes(item.equippedWord)?item.equippedWord:0,
     themes,owned,ownedPlacements,seatThemes:item?.seatThemes,roundReward:c.roundReward,winBonus:c.winBonus,
     daily:daily(item,c),coins:coinBalance(item,earned), rubies:item?.rubies||0,
     // IAP disabled for v1.0: pack:packs[0],packs,account,stores:account?['google','apple'].filter(billing.configured):[],
@@ -158,10 +166,11 @@ router.post('/',async(req,res)=>{
   const c=effectCatalog(req,await catalog());
   const theme=action==='buyTheme';
   const placement=action==='buyPlacement'||action==='equipPlacement';
-  const entry=(theme?c.themes:placement?c.placements:c.effects)[id];
+  const word=action==='buyWord'||action==='equipWord';
+  const entry=(theme?c.themes:placement?c.placements:word?c.words:c.effects)[id];
   if((action==='daily'||action==='character') && !req.profile) return res.sendStatus(401);
-  const equipAction=action==='equip'||action==='equipPlacement';
-  if(action!=='character' && action!=='daily' && action!=='themes' && (!['buyTheme','buy','equip','buyPlacement','equipPlacement'].includes(action) ||
+  const equipAction=action==='equip'||action==='equipPlacement'||action==='equipWord';
+  if(action!=='character' && action!=='daily' && action!=='themes' && (!['buyTheme','buy','equip','buyPlacement','equipPlacement','buyWord','equipWord'].includes(action) ||
      !Number.isInteger(id) || !entry?.enabled || (!equipAction && !entry.price)))
     return res.status(400).json({error:'Item unavailable'});
   const _id=req.userId;
@@ -172,7 +181,8 @@ router.post('/',async(req,res)=>{
   ]);
   let item;
   if(action==='character'){
-    const {character,quote}=req.body;
+    const {quote}=req.body;
+    const character=wardrobe.normalize(req.body.character,current.character);
     const order=wardrobe.quote(character,current.clothing,c.wardrobe);
     if(!order)return res.status(400).json({error:'Invalid character'});
     if(quote?.price!==order.cost || quote.currency!==order.currency)
@@ -224,6 +234,8 @@ router.post('/',async(req,res)=>{
   } else if(action==='equip'){
     if(union(free(c.effects),current.owned).includes(id))
       item=await Inventory.findByIdAndUpdate(_id,{$set:{equipped:id}},{new:true}).lean();
+  } else if(action==='equipWord'){
+    item=await Inventory.findOneAndUpdate({_id,...(id?{words:id}:{})},{$set:{equippedWord:id}},{new:true}).lean();
   } else if(action==='equipPlacement'){
     if(union(free(c.placements),current.placements).includes(id))
       item=await Inventory.findByIdAndUpdate(_id,{$set:{equippedPlacement:id}},{new:true}).lean();
@@ -232,23 +244,24 @@ router.post('/',async(req,res)=>{
     if((req.profile || req.body.quote) && (req.body.quote?.price!==price || req.body.quote?.currency!==currency))
       return res.status(409).json({error:'Price changed. Refresh the shop.'});
     const premium=currency==='Rubies';
-    const field=theme?'themes':placement?'placements':'owned';
+    const field=theme?'themes':placement?'placements':word?'words':'owned';
     const balance=premium?{rubies:{$gte:price}}:{spent:{$lte:earned+(current.dailyTotal||0)-price}};
     const charge=premium?{rubies:-price}:{spent:price};
     const update={$addToSet:{[field]:id},$inc:charge};
-    if(placement) update.$set={equippedPlacement:id};
+    if(word) update.$set={equippedWord:id};
+    else if(placement) update.$set={equippedPlacement:id};
     else if(!theme) update.$set={equipped:id};
     item=await Inventory.findOneAndUpdate({_id,[field]:{$ne:id},...balance},update,{new:true}).lean();
     if(item){
       await recordTransaction({
-        userId:_id,type:theme?'buy_theme':placement?'buy_placement':'buy_effect',currency,amount:-price,
+        userId:_id,type:theme?'buy_theme':placement?'buy_placement':word?'buy_word':'buy_effect',currency,amount:-price,
         balanceAfter:premium?item.rubies:coinBalance(item,earned),
         itemId:String(id),itemName:entry.name
       });
     }
   }
   if(!item) return res.status(409).json({
-    error:placement?'Check your balance and owned placements':'Check your balance and owned effects'
+    error:word?'Check your balance and owned words':placement?'Check your balance and owned placements':'Check your balance and owned effects'
   });
   if(COSMETIC_ACTIONS.has(action)) notifyCosmeticChange(req.userId);
   res.json(snapshot(item,earned,req.storeAccount,c));
@@ -270,7 +283,8 @@ router.styles=async ids=>{
     }
   }
   if(missing.length){
-    const docs=await Inventory.find({_id:{$in:missing}},'seatThemes equipped equippedPlacement character').lean();
+    const revision=styleRevision;
+    const docs=await Inventory.find({_id:{$in:missing}},'seatThemes equipped equippedPlacement equippedWord words character').lean();
     const byId=new Map(docs.map(d=>[d._id,d]));
     const fillTime=Date.now();
     if(styleCache.size+missing.length>STYLE_CACHE_MAX){
@@ -282,7 +296,8 @@ router.styles=async ids=>{
     const expiresAt=fillTime+STYLE_CACHE_TTL_MS;
     for(const id of missing){
       const doc=byId.get(id)||null;
-      styleCache.set(id,{value:doc,expiresAt});
+      // Never repopulate the cache with a read started before an equip.
+      if(revision===styleRevision) styleCache.set(id,{value:doc,expiresAt});
       if(doc) results.push(doc);
     }
   }

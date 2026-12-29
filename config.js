@@ -1,7 +1,9 @@
 // load environment variables from .env file
 require('dotenv').config();
+const {host,port}=require('./helpers/endpoints').endpoints(process.env);
 
 module.exports = {
-  PORT: process.env.PORT || 3000,
+  HOST: host,
+  PORT: port,
   MONGO_CONN_URL: process.env.MONGO_CONN_URL,
 };

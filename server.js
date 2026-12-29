@@ -71,7 +71,7 @@ wss.on('connection', async (ws,req) => {
   });
   ws.on('close',()=>leaveRoom(ws));
   try {
-    const params = new URL(req.url,'http://localhost').searchParams;
+    const params = new URLSearchParams(req.url.split('?').slice(1).join('?'));
     const id = params.get('gameId'), userId = params.get('userId');
     if (!userId || !mongoose.isObjectIdOrHexString(id)) return ws.close(1008);
     if(userId.startsWith('acct-')){
@@ -105,6 +105,6 @@ gameEvents.on('update',(game,rev) => {
 });
 
 // Start the server
-server.listen(port, process.env.HOST || (process.env.WEBSITE_SITE_NAME ? '0.0.0.0' : '127.0.0.1'), () => {
+server.listen(port, config.HOST, () => {
   console.log(` HTTP + WS running on port ${port}`);
 });
