@@ -5,8 +5,8 @@ const PlayerSchema = new mongoose.Schema({
   displayName: { type: String, required: true },
   hand: [{ 
     left: Number,
-    right: Number
-  
+    right: Number,
+    skin: Number
   }], 
 
   seenMoves: {type:Number,default:0},
@@ -24,7 +24,7 @@ const GameSchema = new mongoose.Schema({
     },
     matchRule: {
         type: String,
-        enum: ['first_to_6', 'cutthroat'],
+        enum: ['first_to_6', 'cutthroat', 'teams'],
         default: 'first_to_6'
     },
     status: {
@@ -44,6 +44,7 @@ const GameSchema = new mongoose.Schema({
     board: [{
       left: Number,
       right: Number,
+      skin: Number,
       playedBy: String,
       side: {type: String, enum: ['left', 'right']}
     }
@@ -62,7 +63,8 @@ const GameSchema = new mongoose.Schema({
     //board: { type: [[Number]], default: [] },   // placed tiles in order
     boneyard: [{
       left: Number,
-      right: Number
+      right: Number,
+      skin: Number
     }],// remaining tiles
 
    

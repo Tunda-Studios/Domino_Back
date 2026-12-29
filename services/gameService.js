@@ -4,16 +4,17 @@ const Game = require('../models/game');
 
 function normalizeMatchRule(rule) {
   if (!rule || rule === 'first_to_6') return 'first_to_6';
-  if (rule === 'cutthroat') return 'cutthroat';
+  if (rule === 'cutthroat' || rule === 'teams') return rule;
   throw new Error('Invalid match rule');
 }
 
 async function createGame({ mode, ownerUserId, ownerName, maxPlayers, turnSeconds, matchRule }) {
   getRules(mode);
   const { rules: ruleConfig } = await catalog();
-  const duration = turnSeconds ?? ruleConfig.privateTimers[0];
   const rule = normalizeMatchRule(matchRule);
-  if (mode==='cutthroat' && !ruleConfig.seatOptions.includes(maxPlayers)) throw Error('Choose two to four seats');
+  const seats = rule === 'teams' ? 4 : maxPlayers;
+  const duration = rule === 'teams' ? ruleConfig.blitzSeconds : (turnSeconds ?? ruleConfig.privateTimers[0]);
+  if (mode==='cutthroat' && !ruleConfig.seatOptions.includes(seats)) throw Error('Choose two to four seats');
   if (!Number.isSafeInteger(duration) || duration < 30 || duration > 604800)
     throw Error('Turn duration must be between 30 seconds and 7 days');
   const game = new Game({
@@ -21,7 +22,7 @@ async function createGame({ mode, ownerUserId, ownerName, maxPlayers, turnSecond
     mode,
     matchRule: rule,
     ownerUserId,
-    maxPlayers,
+    maxPlayers: seats,
     players: [{ userId: ownerUserId, displayName: ownerName, wins: 0 }]
   });
 
@@ -62,10 +63,11 @@ async function startGame(gameId, userId) {
 async function practice(userId,name='You',maxPlayers=4,matchRule) {
   const config=await catalog();
   const rule = normalizeMatchRule(matchRule);
-  if(!config.rules.seatOptions.includes(maxPlayers))throw Error('Invalid practice size');
+  const seats = rule === 'teams' ? 4 : maxPlayers;
+  if(!config.rules.seatOptions.includes(seats))throw Error('Invalid practice size');
   const game = new Game({
-    mode:'cutthroat', matchRule:rule, practice:true, maxPlayers, ownerUserId:userId,
-    players:[name,...config.bots.slice(0,maxPlayers-1)].map((displayName,i) => ({
+    mode:'cutthroat', matchRule:rule, practice:true, maxPlayers:seats, ownerUserId:userId,
+    players:[name,...config.bots.slice(0,seats-1)].map((displayName,i) => ({
       userId:i ? 'bot-'+i : userId, displayName
     }))
   });
@@ -130,8 +132,8 @@ async function playMove({ gameId, userId, tile, end, action, revision, isAccount
        !game.boneyard.length||rules.pick(game,p))throw Error('Cannot draw now');
     let drawn=0;
     do{
-      const {left,right}=game.boneyard.pop();
-      p.hand.push({left,right});
+      const drawnTile=game.boneyard.pop();
+      p.hand.push({left:drawnTile.left,right:drawnTile.right,...(drawnTile.skin != null ? { skin: drawnTile.skin } : {})});
       drawn++;
     }while(game.boneyard.length && !rules.pick(game,p));
     game.moves.push({userId,turnIndex,roundNumber:game.roundNumber,drawn});
@@ -192,10 +194,12 @@ async function playMove({ gameId, userId, tile, end, action, revision, isAccount
 // The fourth seat and first deal are committed together.
 async function quickMatch(userId,displayName,leaveId,turnSeconds,matchRule){
   const { rules: ruleConfig } = await catalog();
-  const duration = turnSeconds === ruleConfig.blitzSeconds ? ruleConfig.blitzSeconds : ruleConfig.quickSeconds;
   const rule = normalizeMatchRule(matchRule);
-  const queueKey = (duration === ruleConfig.blitzSeconds ? "cutthroat-4-blitz" : "cutthroat-4")
-    + (rule === 'cutthroat' ? '-cutthroat' : '');
+  const duration = rule === 'teams' || turnSeconds === ruleConfig.blitzSeconds ? ruleConfig.blitzSeconds : ruleConfig.quickSeconds;
+  const queueKey = rule === 'teams'
+    ? "cutthroat-4-teams-blitz"
+    : (duration === ruleConfig.blitzSeconds ? "cutthroat-4-blitz" : "cutthroat-4")
+      + (rule === 'cutthroat' ? '-cutthroat' : '');
   await Game.init();
   for(let attempt=0;attempt<12;attempt++){
     const room=await Game.findOne(leaveId?{_id:leaveId,quick:true,status:'waiting'}:{queueKey});

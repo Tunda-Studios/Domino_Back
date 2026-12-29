@@ -42,11 +42,22 @@ module.exports = {
     const deck = rules.shuffle(rules.createDeck(maxPip));
     const { hands, boneyard } = rules.deal(deck, game.players.length, handSize);
 
+    let skins = null;
+    let skinIdx = 0;
+    if (game.matchRule === 'teams') {
+      const skinPool = [];
+      for (let seat = 0; seat < 4; seat++) {
+        for (let k = 0; k < 7; k++) skinPool.push(seat);
+      }
+      skins = rules.shuffle(skinPool);
+    }
+    const makeTile = (pair) => (skins ? { left: pair[0], right: pair[1], skin: skins[skinIdx++ % skins.length] } : toTile(pair));
+
     game.players.forEach((p, i) => {
-      p.hand = hands[i].map(toTile);
+      p.hand = hands[i].map(makeTile);
     });
 
-    game.boneyard = boneyard.map(toTile);
+    game.boneyard = boneyard.map(makeTile);
     game.board = [];
 
     game.leftEnd = game.rightEnd = null;
@@ -104,13 +115,14 @@ module.exports = {
       throw new Error('Expected a tile and left or right');
     const index = currentPlayer.hand.findIndex(t => t.left === tile[0] && t.right === tile[1]);
     if (index < 0) throw new Error('Tile not in hand');
-    if (!fits(game,currentPlayer.hand[index],end)) throw new Error('Invalid placement');
+    const card = currentPlayer.hand[index];
+    if (!fits(game, card, end)) throw new Error('Invalid placement');
 
     let [left,right] = tile;
     const prepend = end === 'left';
     if (game.board.length && (prepend ? right !== game.leftEnd : left !== game.rightEnd))
       [left,right] = [right,left];
-    const placed = {left,right,playedBy:userId,side:end};
+    const placed = {left,right,...(card.skin != null ? { skin: card.skin } : {}),playedBy:userId,side:end};
     if (prepend) game.board.unshift(placed);
     else game.board.push(placed);
     game.leftEnd = game.board[0].left;
@@ -144,6 +156,43 @@ module.exports = {
     const anyPlayable = game.players.some(p => pick(game,p));
 
     if (!anyPlayable && !game.boneyard.length) {
+      if (game.matchRule === 'teams') {
+        let lowestSum = Infinity;
+        let lowestIndices = [];
+
+        game.players.forEach((p, i) => {
+          const sum = p.hand.reduce((acc, t) => acc + t.left + t.right, 0);
+          if (sum < lowestSum) {
+            lowestSum = sum;
+            lowestIndices = [i];
+          } else if (sum === lowestSum) {
+            lowestIndices.push(i);
+          }
+        });
+
+        const winningTeam = lowestIndices[0] % 2;
+        const sameTeamOnly = lowestIndices.every((i) => i % 2 === winningTeam);
+
+        if (sameTeamOnly) {
+          const winner = game.players[lowestIndices[0]];
+          game._roundWinnerUserId = winner.userId;
+          game._roundWinnerReason = 'lock-valid';
+          return {
+            isOver: true,
+            winnerUserId: winner.userId,
+            reason: 'lock-valid',
+          };
+        } else {
+          game._roundWinnerUserId = null;
+          game._roundWinnerReason = 'lock-void';
+          return {
+            isOver: true,
+            winnerUserId: null,
+            reason: 'lock-void',
+          };
+        }
+      }
+
       // LOCK: find lowest pip total
       let lowestSum = Infinity;
       let lowestPlayer = null;
@@ -208,6 +257,43 @@ module.exports = {
       // should not happen, but be safe
       game._roundWinnerUserId = undefined;
       game._roundWinnerReason = undefined;
+      return { isOver: false };
+    }
+
+    if (game.matchRule === 'teams') {
+      const winnerIndex = game.players.findIndex((p) => p.userId === winnerUserId);
+      if (winnerIndex < 0) {
+        game._roundWinnerUserId = undefined;
+        game._roundWinnerReason = undefined;
+        return { isOver: false };
+      }
+      const winnerTeam = winnerIndex % 2;
+      game.players.forEach((p, i) => {
+        if (i % 2 === winnerTeam) {
+          p.wins = (p.wins || 0) + 1;
+        }
+      });
+
+      game.lastRoundWinnerUserId = winner.userId;
+      game._roundWinnerUserId = undefined;
+      game._roundWinnerReason = undefined;
+
+      if (winner.wins >= (game.targetWins || 6)) {
+        const sixed = game.players
+          .filter((p) => (p.wins || 0) === 0)
+          .map((p) => p.userId);
+
+        game.matchWinnerUserId = winner.userId;
+        game.sixedPlayerIds = sixed;
+
+        return {
+          isOver: true,
+          winnerUserId: winner.userId,
+          sixedPlayerIds: sixed,
+          reason: 'teams-first-to-6',
+        };
+      }
+
       return { isOver: false };
     }
 
