@@ -69,6 +69,17 @@ async function backfill(c){
     c.placements=(updated||await Settings.findById('shop').lean()).placements;
   }
   await backfillSection(c,'wardrobe');
+  if(c.wardrobe && Array.isArray(c.wardrobe.features) && c.wardrobe.features.length===10){
+    const updated=await Settings.findOneAndUpdate(
+      {_id:'shop','wardrobe.features.10':{$exists:false}},
+      {$push:{
+        'wardrobe.features':{$each:defaults.wardrobe.features.slice(10)},
+        'wardrobe.choices':{$each:defaults.wardrobe.choices.slice(10)},
+        'wardrobe.defaultLook':{$each:defaults.wardrobe.defaultLook.slice(10)},
+        'wardrobe.prices':{$each:defaults.wardrobe.prices.slice(4)}
+      }},{new:true}).lean();
+    c.wardrobe=(updated||await Settings.findById('shop').lean()).wardrobe;
+  }
   if(c.rubyPacks===undefined){
     const updated=await Settings.findOneAndUpdate({_id:'shop',rubyPacks:{$exists:false}},
       {$set:{rubyPacks:defaults.rubyPacks}},{new:true}).lean();
@@ -152,12 +163,12 @@ async function loadCatalog(){
   }
   const w=c.wardrobe;
   if(!w || !['Coins','Rubies'].includes(w.currency) ||
-    !Array.isArray(w.prices) || w.prices.length!==4 || !w.prices.every(n=>valid(n)&&n>0) ||
-    !Array.isArray(w.features) || w.features.length!==10 || !w.features.every(nonEmpty) ||
+    !Array.isArray(w.prices) || w.prices.length!==6 || !w.prices.every(n=>valid(n)&&n>0) ||
+    !Array.isArray(w.features) || w.features.length!==12 || !w.features.every(nonEmpty) ||
     !Array.isArray(w.nations) || w.nations.length<2 || !w.nations.every(nonEmpty) ||
-    !Array.isArray(w.choices) || w.choices.length!==10 ||
-    !w.choices.every((list,i)=>Array.isArray(list)&&list.length>=1&&(i<6||list.length===w.nations.length)&&list.every(nonEmpty)) ||
-    !Array.isArray(w.defaultLook) || w.defaultLook.length!==10 ||
+    !Array.isArray(w.choices) || w.choices.length!==12 ||
+    !w.choices.every((list,i)=>Array.isArray(list)&&(i<6?list.length>=1:i<10?list.length===w.nations.length:list.length>=2)&&list.every(nonEmpty)) ||
+    !Array.isArray(w.defaultLook) || w.defaultLook.length!==12 ||
     !w.defaultLook.every((v,i)=>Number.isInteger(v)&&v>=0&&v<w.choices[i].length))
     throw Error('Invalid wardrobe configuration');
   if(!Array.isArray(c.rubyPacks) || !c.rubyPacks.length) throw Error('Invalid ruby packs');

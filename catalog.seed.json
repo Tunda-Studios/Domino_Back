@@ -163,7 +163,7 @@
   ],
   "wardrobe": {
     "currency": "Coins",
-    "prices": [75, 100, 100, 75],
+    "prices": [75, 100, 100, 75, 150, 200],
     "features": [
       "Skin tone",
       "Hair",
@@ -174,7 +174,9 @@
       "Hat",
       "Shirt",
       "Pants",
-      "Shoes"
+      "Shoes",
+      "Watch",
+      "Chain"
     ],
     "nations": [
       "Classic",
@@ -191,9 +193,11 @@
       ["No hat", "Barbados", "Jamaica"],
       ["Classic", "Barbados", "Jamaica"],
       ["Classic", "Barbados", "Jamaica"],
-      ["Classic", "Barbados", "Jamaica"]
+      ["Classic", "Barbados", "Jamaica"],
+      ["None", "Gold Watch", "Ice Watch"],
+      ["None", "Gold Chain", "Diamond Chain"]
     ],
-    "defaultLook": [2, 2, 0, 0, 0, 0, 0, 0, 0, 0]
+    "defaultLook": [2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
   },
   "rubyPacks": [
     {

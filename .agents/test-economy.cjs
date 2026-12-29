@@ -15,6 +15,9 @@ function legacy(){
   old.roundReward=10;
   old.winBonus=15;
   old.wardrobe.prices=[10,15,15,10];
+  old.wardrobe.features=old.wardrobe.features.slice(0,10);
+  old.wardrobe.choices=old.wardrobe.choices.slice(0,10);
+  old.wardrobe.defaultLook=old.wardrobe.defaultLook.slice(0,10);
   const prices={Jade:40,Mango:35,Coral:50,Mahogany:65,Obsidian:90,
     Voltage:30,'Gold Spark':20,'Voltage Arc':35};
   for(const entry of [...old.placements,...old.effects,...old.themes]){
@@ -31,7 +34,7 @@ test('new defaults and fixed historical formula',()=>{
   assert.equal(prior(3,1),45);
   assert.deepEqual([seed.roundReward,seed.winBonus],[5,20]);
   assert.equal(seed.dailyCoins.reduce((a,b)=>a+b),85);
-  assert.deepEqual(seed.wardrobe.prices,[75,100,100,75]);
+  assert.deepEqual(seed.wardrobe.prices,[75,100,100,75,150,200]);
   const prices=list=>list.filter(e=>e.currency==='Coins').map(e=>e.price);
   assert.deepEqual(prices(seed.themes),[350,200,500,750,1100]);
   assert.deepEqual(prices(seed.effects),[500,60,1500,2000]);
@@ -69,7 +72,7 @@ test('local catalog upgrade, historical earnings and account purchases',
   assert.equal(after.themes[5].price,23);
   assert.deepEqual(after.effects[1],custom.effects[1]);
   assert.deepEqual(after.placements[1],custom.placements[1]);
-  assert.deepEqual(after.wardrobe.prices,[19,100,100,75]);
+  assert.deepEqual(after.wardrobe.prices,[19,100,100,75,150,200]);
   assert.equal(after.coinEconomyVersion,3);
   assert.deepEqual([after.effects[3].price,after.effects[3].currency],[1500,'Coins']);
   assert.deepEqual([after.effects[4].price,after.effects[4].currency],[2000,'Coins']);
