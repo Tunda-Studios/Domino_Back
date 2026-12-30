@@ -133,7 +133,7 @@
   ],
   "words": [
     {"name":"Dominos","enabled":true,"price":0,"currency":"free"},
-    {"name":"Bomboclat!","enabled":true,"price":250,"currency":"Coins"},
+    {"name":"Bumbaclot!","enabled":true,"price":250,"currency":"Coins"},
     {"name":"Rasssss!","enabled":true,"price":250,"currency":"Coins"}
   ],
   "placements": [
