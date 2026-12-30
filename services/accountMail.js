@@ -11,7 +11,7 @@ function settings(){
   const shared=env.DOMINO_MAIL_ENV ? require('dotenv').parse(readFileSync(env.DOMINO_MAIL_ENV)) : {};
   const value=key=>env[key]||shared[key];
   const sender=value('EMAIL_USER')||DEFAULT_SENDER;
-  return {sender,host:value('BREVO_SMTP_SERVER'),user:value('BREVO_SMTP_LOGIN'),
+  return {sender,host:value('BREVO_SMTP_SERVER')||'smtp-relay.brevo.com',user:value('BREVO_SMTP_LOGIN'),
     pass:value('BREVO_SMTP_PASSWORD'),key:value('BREVO_API_KEY')};
 }
 function base(){
@@ -47,8 +47,7 @@ async function deliver(to,kind,token){
     return;
   }
   if(!host||!user||!pass)throw Error('Missing SMTP settings');
-  const transport=nodemailer.createTransport({host,port:587,requireTLS:true,auth:{user,pass},
-    connectionTimeout:6000,greetingTimeout:6000,socketTimeout:10000});
+  const transport=nodemailer.createTransport({host,port:587,auth:{user,pass}});
   await transport.sendMail({from:{name:SENDER_NAME,address:sender},to,subject:title,text,html});
 }
 module.exports={deliver};
