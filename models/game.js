@@ -95,6 +95,16 @@ const GameSchema = new mongoose.Schema({
       }
     ],
     chat: {type:[{seat:Number,name:String,text:String}],select:false,default:undefined},
+    nudge: {
+      seq: { type: Number, default: 0 },
+      fromUserId: String,
+      fromName: String,
+      targetUserId: String,
+      targetName: String,
+      moveCount: { type: Number, default: -1 },
+      at: Date,
+      byUsers: { type: [String], default: [] }
+    },
     // for inbox ordering / metadata
     lastMoveAt: { type: Date, default: Date.now },
 

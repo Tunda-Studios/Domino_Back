@@ -12,6 +12,7 @@ const practiceLimiter = createRateLimiter({ windowMs: 600000, max: 20, keyFn: us
 const createGameLimiter = createRateLimiter({ windowMs: 600000, max: 30, keyFn: userOrIp });
 const statsLimiter = createRateLimiter({ windowMs: 60000, max: 60, keyFn: userOrIp });
 const finishersLimiter = createRateLimiter({ windowMs: 60000, max: 60, keyFn: userOrIp });
+const nudgeLimiter = createRateLimiter({ windowMs: 60000, max: 10, keyFn: userOrIp, message: 'Too many nudges. Please wait.' });
 
 const bodyOf = req => (req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {});
 const INTERNAL_ERROR_NAMES = new Set([
@@ -85,6 +86,7 @@ async function view(game,userId,ctx) {
   }
   state.viewerIndex=state.players.findIndex(p=>p.userId===userId);
   state.serverNow=Date.now();
+  state.nudge=raw.practice ? null : gameService.nudgeState(raw, userId, state.serverNow);
   if (state.turnDeadline && state.turnDeadline<=new Date(state.serverNow)) state.status='expired';
   state.stockCount=(raw.boneyard || []).length;
   delete state.queueKey;
@@ -106,6 +108,10 @@ async function view(game,userId,ctx) {
       for (const key of ['ownerUserId','matchWinnerUserId','lastRoundWinnerUserId']) state[key]=id(state[key]);
       state.sixedPlayerIds=state.sixedPlayerIds.map(id);
       if (lastMove) lastMove.userId=id(lastMove.userId);
+      if (state.nudge) {
+        state.nudge.fromUserId=id(state.nudge.fromUserId);
+        state.nudge.targetUserId=id(state.nudge.targetUserId);
+      }
     }
     state.lastMove = lastMove;
     delete state.moves;
@@ -246,6 +252,22 @@ router.post('/games/:id/move', async (req, res) => {
   }
   catch (e) {
     sendGameError(res, e, 'Could not apply move');
+  }
+});
+
+router.post('/games/:id/nudge', requireAccount, nudgeLimiter, async (req, res) => {
+  try {
+    const game = await gameService.nudgeGame(req.params.id, req.userId);
+    res.json(await view(game, req.userId));
+  } catch (e) {
+    if (e && e.status === 429) {
+      return res.status(429).json({
+        error: e.message,
+        retryAfter: e.retryAfter || 0,
+        alreadyNudged: Boolean(e.alreadyNudged)
+      });
+    }
+    sendGameError(res, e, 'Could not send nudge');
   }
 });
 

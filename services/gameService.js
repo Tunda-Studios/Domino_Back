@@ -2,6 +2,7 @@ const {getRules} = require('./rules')
 const {catalog,prior}=require('./catalog');
 const Game = require('../models/game');
 const User = require('../models/user');
+const gameEvents = require('../events/gameEvents');
 
 function normalizeMatchRule(rule) {
   if (!rule || rule === 'first_to_6') return 'first_to_6';
@@ -270,6 +271,148 @@ async function leaveGame(gameId, userId) {
   throw Error('Room busy. Retry.');
 }
 
+const NUDGE_GRACE_SECONDS = 15;
+
+function nudgeState(game, userId, nowMs = Date.now()) {
+  if (!game || game.practice) return null;
+  if (game.status !== 'in_progress' || game.phase !== 'playing') return null;
+
+  const now = typeof nowMs === 'number' ? nowMs : Date.now();
+  const moveCount = (game.moves || []).length;
+  const players = game.players || [];
+  const callerSeat = players.findIndex(p => p.userId === userId);
+  const target = players[game.currentTurnIndex];
+  const n = game.nudge || {};
+  const sameTurn = n.moveCount === moveCount;
+  const byUsers = sameTurn && Array.isArray(n.byUsers) ? n.byUsers : [];
+  const alreadyNudged = Boolean(sameTurn && callerSeat >= 0 && byUsers.includes(userId));
+
+  let canNudge = false;
+  let retryAfter = 0;
+
+  if (callerSeat >= 0 && target && target.userId !== userId && !alreadyNudged) {
+    const turnStartMs = new Date(game.lastMoveAt || game.updatedAt || game.createdAt).getTime();
+    const sinceTurnMs = Number.isFinite(turnStartMs) ? now - turnStartMs : NUDGE_GRACE_SECONDS * 1000;
+    const graceWait = sinceTurnMs < NUDGE_GRACE_SECONDS * 1000
+      ? Math.ceil((NUDGE_GRACE_SECONDS * 1000 - sinceTurnMs) / 1000)
+      : 0;
+
+    const cooldownSec = (game.turnSeconds || 86400) <= 60 ? 20 : 60;
+    let cooldownWait = 0;
+    if (sameTurn && n.at) {
+      const elapsedMs = now - new Date(n.at).getTime();
+      if (elapsedMs < cooldownSec * 1000) {
+        cooldownWait = Math.ceil((cooldownSec * 1000 - elapsedMs) / 1000);
+      }
+    }
+
+    retryAfter = Math.max(graceWait, cooldownWait);
+    canNudge = retryAfter === 0;
+  }
+
+  return {
+    seq: n.seq || 0,
+    fromUserId: n.fromUserId || null,
+    fromName: n.fromName || null,
+    targetUserId: n.targetUserId || null,
+    targetName: n.targetName || null,
+    at: n.at || null,
+    canNudge,
+    alreadyNudged,
+    retryAfter
+  };
+}
+
+async function nudgeGame(gameId, userId) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const game = await Game.findById(gameId);
+    if (!game) {
+      const err = new Error('Game not found');
+      err.status = 404;
+      throw err;
+    }
+    if (game.practice) {
+      const err = new Error('Nudge is only available in PvP games');
+      err.status = 400;
+      throw err;
+    }
+    if (game.status !== 'in_progress' || game.phase !== 'playing') {
+      const err = new Error('Game is not awaiting a turn');
+      err.status = 409;
+      throw err;
+    }
+    const callerSeat = (game.players || []).findIndex(p => p.userId === userId);
+    if (callerSeat < 0) {
+      const err = new Error('Not seated');
+      err.status = 403;
+      throw err;
+    }
+    const caller = game.players[callerSeat];
+    const target = game.players[game.currentTurnIndex];
+    if (!target || target.userId === userId) {
+      const err = new Error('It is already your turn');
+      err.status = 400;
+      throw err;
+    }
+
+    const moveCount = (game.moves || []).length;
+    const now = Date.now();
+    const turnStartMs = new Date(game.lastMoveAt || game.updatedAt || game.createdAt).getTime();
+    const sinceTurnMs = Number.isFinite(turnStartMs) ? now - turnStartMs : NUDGE_GRACE_SECONDS * 1000;
+    if (sinceTurnMs < NUDGE_GRACE_SECONDS * 1000) {
+      const err = new Error('Give them a moment before nudging');
+      err.status = 429;
+      err.retryAfter = Math.ceil((NUDGE_GRACE_SECONDS * 1000 - sinceTurnMs) / 1000);
+      throw err;
+    }
+
+    const sameTurn = Boolean(game.nudge && game.nudge.moveCount === moveCount);
+    const prevByUsers = sameTurn && Array.isArray(game.nudge.byUsers) ? game.nudge.byUsers : [];
+    if (sameTurn && prevByUsers.includes(userId)) {
+      const err = new Error('You already nudged on this turn');
+      err.status = 429;
+      err.retryAfter = 0;
+      err.alreadyNudged = true;
+      throw err;
+    }
+
+    const cooldownSec = (game.turnSeconds || 86400) <= 60 ? 20 : 60;
+    if (sameTurn && game.nudge.at) {
+      const elapsedMs = now - new Date(game.nudge.at).getTime();
+      if (elapsedMs < cooldownSec * 1000) {
+        const err = new Error('Recently nudged — please wait');
+        err.status = 429;
+        err.retryAfter = Math.ceil((cooldownSec * 1000 - elapsedMs) / 1000);
+        throw err;
+      }
+    }
+
+    game.nudge = {
+      seq: (game.nudge && game.nudge.seq ? game.nudge.seq : 0) + 1,
+      fromUserId: userId,
+      fromName: caller.displayName,
+      targetUserId: target.userId,
+      targetName: target.displayName,
+      moveCount,
+      at: new Date(now),
+      byUsers: sameTurn ? [...prevByUsers, userId] : [userId]
+    };
+
+    try {
+      await game.save();
+    } catch (e) {
+      if (e.name === 'VersionError' && attempt < 3) continue;
+      throw e;
+    }
+    gameEvents.emit('update', game);
+    return game;
+  }
+  const err = new Error('Room busy. Retry.');
+  err.status = 409;
+  throw err;
+}
+
 module.exports = { normalizeMatchRule, quickMatch, leaveGame,
-  createGame, joinGame, startGame, playMove, practice
+  createGame, joinGame, startGame, playMove, practice,
+  nudgeGame, nudgeState
 };
