@@ -147,7 +147,7 @@ router.post(['/forgot-password','/resend-verification'],limit,async(req,res)=>{
   const user=await User.findOne({email:address});
   if(user && (reset||!user.isVerified)){
     // Keep the HTTP response independent of provider latency and account existence.
-    sendLink(user,reset).catch(()=>console.error('Dominos Cut-Throat email delivery failed'));
+    sendLink(user,reset).catch(err=>console.error('Dominos Cut-Throat email delivery failed:',err?.code||err?.message||'unknown'));
   }
   res.json({message:reset?'If registered, check your email for a password reset link.':
     'If verification is pending, check your email for a new link.'});
@@ -197,7 +197,10 @@ router.post(['/register','/login'],limit,async(req,res)=>{
       if((await User.byName(name)).length)return res.status(409).json({error:'That username is taken. Choose another.'});
       const user=await User.create({email:address,password,displayName:name,nameClaimed:true,username:crypto.randomUUID()});
       try {await sendLink(user,false);}
-      catch {return res.status(503).json({error:'Email unavailable. Use Resend verification to try again.'});}
+      catch(err) {
+        console.error('Dominos Cut-Throat verification email failed:',err?.code||err?.message||'unknown');
+        return res.status(503).json({error:'Email unavailable. Use Resend verification to try again.'});
+      }
       return res.status(202).json({message:'Check your email to activate your account, then sign in.'});
     } catch(e){
       if(e.code===11000 && e.keyPattern?.displayName)return res.status(409).json({error:'That username is taken. Choose another.'});

@@ -9,7 +9,7 @@ function settings(){
   const sender=value('EMAIL_USER');
   if(!sender) throw Error('Missing sender');
   return {sender,host:value('BREVO_SMTP_SERVER'),user:value('BREVO_SMTP_LOGIN'),
-    pass:value('BREVO_SMTP_PASSWORD'),key:env.BREVO_API_KEY};
+    pass:value('BREVO_SMTP_PASSWORD'),key:value('BREVO_API_KEY')};
 }
 function base(){
   return accountOrigin(process.env)+'/api/auth';
@@ -29,7 +29,7 @@ async function deliver(to,kind,token){
       headers:{'api-key':key,'content-type':'application/json'},signal:AbortSignal.timeout(10000),
       body:JSON.stringify({sender:{name:'Dominos Cut-Throat',email:sender},to:[{email:to}],subject:title,
         htmlContent:html,textContent:text})});
-    if(!response.ok) throw Error('Email rejected');
+    if(!response.ok) throw Error('Brevo HTTP '+response.status);
     return;
   }
   if(!host||!user||!pass)throw Error('Missing SMTP settings');
