@@ -1,6 +1,7 @@
 const {getRules} = require('./rules')
 const {catalog,prior}=require('./catalog');
 const Game = require('../models/game');
+const User = require('../models/user');
 
 function normalizeMatchRule(rule) {
   if (!rule || rule === 'first_to_6') return 'first_to_6';
@@ -31,15 +32,32 @@ async function createGame({ mode, ownerUserId, ownerName, maxPlayers, turnSecond
 }
 
 async function joinGame({ gameId, userId, displayName }) {
+  const preview = await Game.findOne({ _id: gameId, practice: false, quick: { $ne: true }, status: 'waiting' }, 'players.userId').lean();
+  if (preview && preview.players?.length && !preview.players.some(p => p.userId === userId)) {
+    const seatedIds = preview.players.map(p => p.userId).filter(id => typeof id === 'string' && id !== userId);
+    const seatedObjectIds = seatedIds.filter(id => /^acct-[a-f\d]{24}$/i.test(id)).map(id => id.slice(5));
+    const blockQueries = [];
+    if (/^acct-[a-f\d]{24}$/i.test(userId) && seatedIds.length) {
+      blockQueries.push({ _id: userId.slice(5), blockedUsers: { $in: seatedIds } });
+    }
+    if (seatedObjectIds.length) {
+      blockQueries.push({ _id: { $in: seatedObjectIds }, blockedUsers: userId });
+    }
+    if (blockQueries.length && await User.exists({ $or: blockQueries })) {
+      const err = new Error('Cannot join this room');
+      err.status = 403;
+      throw err;
+    }
+  }
   // Adding the seat and checking capacity must be one write.
   const joined = await Game.findOneAndUpdate({
-    _id:gameId,quick:{$ne:true},status:'waiting','players.userId':{$ne:userId},
+    _id:gameId,practice:false,quick:{$ne:true},status:'waiting','players.userId':{$ne:userId},
     $expr:{$lt:[{$size:'$players'},'$maxPlayers']}
   },{$push:{players:{userId,displayName}},$inc:{__v:1}},{new:true,runValidators:true});
   if (joined) return joined;
   const game = await Game.findById(gameId);
-  if (!game) throw new Error("Game not found");
-  if (!game.practice && game.players.some(p => p.userId === userId)) return game;
+  if (!game || game.practice) throw new Error("Game not found");
+  if (game.players.some(p => p.userId === userId)) return game;
   if (game.status !== 'waiting') throw new Error('Already started');
   throw Error('Game full');
 }

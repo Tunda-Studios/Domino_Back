@@ -1,6 +1,15 @@
+const crypto = require('node:crypto');
 const router = require('express').Router();
 const billing = require('../services/storeBilling');
 router.get('/admob',require('../services/rewardedAds').callback);
+
+function safeEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
 
 // Apple App Store Server Notifications V2 (handles REFUND and REVOKE)
 router.post('/apple', async (req, res) => {
@@ -28,10 +37,9 @@ router.post('/apple', async (req, res) => {
 router.post('/google', async (req, res) => {
   if (!billing.configured('google')) return res.sendStatus(403);
   const secret = process.env.GOOGLE_RTDN_SECRET;
-  if (secret) {
-    const provided = req.query.secret || req.get('x-rtdn-secret');
-    if (provided !== secret) return res.sendStatus(401);
-  }
+  if (!secret) return res.sendStatus(403);
+  const provided = req.query.secret || req.get('x-rtdn-secret');
+  if (!safeEqual(provided, secret)) return res.sendStatus(401);
   const encoded = req.body?.message?.data;
   if (typeof encoded !== 'string' || !encoded.length) return res.sendStatus(400);
   try {

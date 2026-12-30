@@ -4,6 +4,9 @@ const Game = require('../models/game');
 const User = require('../models/user');
 const Report = require('../models/report');
 const {catalog} = require('../services/catalog');
+const {createRateLimiter} = require('../helpers/rateLimit');
+
+const chatPostLimiter = createRateLimiter({windowMs:60000,max:20,keyFn:req=>req.userId||req.ip});
 
 router.use((req,res,next)=>req.profile?next():res.status(401).json({error:'Create an account to play live matches and with friends.'}));
 
@@ -108,6 +111,8 @@ router.post('/block',async(req,res)=>{
     messages:filterBlocked(game,game.chat||[],new Set(updated?.blockedUsers||[]))
   });
 });
+
+router.post('/', chatPostLimiter);
 
 router.use(async(req,res,next)=>{
   const id=req.params.id;

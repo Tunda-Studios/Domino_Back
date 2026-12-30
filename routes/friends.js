@@ -3,6 +3,8 @@ const crypto=require('node:crypto');
 const mongoose=require('mongoose');
 const User=require('../models/user');
 const Game=require('../models/game');
+const {createRateLimiter}=require('../helpers/rateLimit');
+const friendsLimiter=createRateLimiter({windowMs:600000,max:30,keyFn:req=>req.userId||req.ip});
 
 // One document per pair makes acceptance and removal mutual.
 const friendshipSchema=new mongoose.Schema({
@@ -56,7 +58,7 @@ async function list(me){
   return {code,entries,group:group?String(group._id):null};
 }
 router.get('/',async(req,res)=>res.json(await list(req.userId)));
-router.post('/',async(req,res)=>{
+router.post('/',friendsLimiter,async(req,res)=>{
   const me=req.userId;
   const {action,room}=req.body||{};
   const code=typeof req.body?.code==='string'?req.body.code.trim().toUpperCase():'';
@@ -81,14 +83,14 @@ router.post('/',async(req,res)=>{
   }else if(action==='invite'){
     if(await User.exists({$or:[{_id:me.slice(5),blockedUsers:other},{_id:peer._id,blockedUsers:me}]}))
       return fail('Cannot interact with this player.');
-    if(!mongoose.isObjectIdOrHexString(room))return fail('Select a waiting room.');
+    if(typeof room!=='string'||!/^[a-f\d]{24}$/i.test(room))return fail('Select a waiting room.');
     const game=await Game.findOne({...lobby,_id:room,'players.userId':me},'players.userId maxPlayers').lean();
     if(!game||game.players.length>=game.maxPlayers)return fail('Room full or no longer waiting.');
     if(game.players.some(p=>p.userId===other))return fail('Already in your group.');
     const update=await Friendship.updateOne({_id,accepted:true},{$set:{room,inviter:me}});
     if(!update.matchedCount)return fail('Only friends can receive invites.');
   }else if(action==='decline'){
-    await Friendship.updateOne({_id,accepted:true,inviter:other,room:typeof room==='string'?room:''},
+    await Friendship.updateOne({_id,accepted:true,inviter:other,room:typeof room==='string'&&/^[a-f\d]{24}$/i.test(room)?room:''},
       {$unset:{room:1,inviter:1}});
   }else return res.sendStatus(400);
   res.json(await list(me));

@@ -4,20 +4,14 @@ const User=require('../models/user');
 const router=require('express').Router();
 const Game=require('../models/game');
 const WalletTransaction=require('../models/walletTransaction');
+const gameEvents=require('../events/gameEvents');
+const {createRateLimiter}=require('../helpers/rateLimit');
 const digest=value=>crypto.createHash('sha256').update(value).digest('hex');
 const Session=mongoose.model('LoginSession',new mongoose.Schema({
   version:{type:Number,default:0}, _id:String, user:{type:mongoose.Schema.Types.ObjectId,ref:'User',required:true},
   expires:{type:Date,expires:0,required:true}
 }));
-const attempts=new Map();
-function limit(req,res,next) {
-  const now=Date.now();
-  for(const [ip,a] of attempts) if(a.until<=now) attempts.delete(ip);
-  const a=attempts.get(req.ip)||{until:now+600000,count:0};
-  attempts.set(req.ip,a);
-  if(++a.count>30) return res.status(429).json({error:'Try again later.'});
-  next();
-}
+const limit=createRateLimiter({windowMs:600000,max:30,message:'Try again later.'});
 function defaultPreferences(pref={}){
   return {
     avatar:Number.isInteger(pref.avatar)&&pref.avatar>=0&&pref.avatar<=3?pref.avatar:0,
@@ -99,6 +93,7 @@ async function issue(user,res){
 }
 const mail=require('../services/accountMail');
 const bcrypt=require('bcryptjs');
+const DUMMY_HASH='$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy';
 const validator=require('validator');
 const validToken=t=>typeof t==='string' && /^[a-f0-9]{64}$/.test(t);
 const invalid='This link is invalid or expired. Request another link in Dominos Cut-Throat.';
@@ -142,14 +137,14 @@ router.post(['/forgot-password','/resend-verification'],limit,async(req,res)=>{
   res.json({message:reset?'If registered, check your email for a password reset link.':
     'If verification is pending, check your email for a new link.'});
 });
-router.get(['/verify-email','/verify-email/:token'],async(req,res)=>{
+router.get(['/verify-email','/verify-email/:token'],limit,async(req,res)=>{
   const token=req.params.token||req.query.token;
   const user=validToken(token) && await User.findOneAndUpdate({isVerified:false,
     verificationToken:digest(token),verificationTokenExpire:{$gt:new Date()}},
     {$set:{isVerified:true},$unset:{verificationToken:1,verificationTokenExpire:1}});
   return user?page(res,200,'Email verified','Return to Dominos Cut-Throat and sign in.'):page(res,400,'Verification failed',invalid);
 });
-router.get('/reset-password/:token',async(req,res)=>{
+router.get('/reset-password/:token',limit,async(req,res)=>{
   const token=req.params.token;
   const valid=validToken(token)&&await User.exists({passwordResetToken:digest(token),passwordResetExpires:{$gt:new Date()}});
   return valid?page(res,200,'Reset password','Use at least 12 characters.',token):page(res,400,'Reset unavailable',invalid);
@@ -169,6 +164,7 @@ router.post(['/reset-password','/reset-password/:token'],limit,require('express'
   if(!user)return reply(400,invalid);
   await Session.deleteMany({user:user._id});
   invalidateUserSessions(user._id);
+  gameEvents.emit('revokeUser','acct-'+user._id);
   return reply(200,'Return to Dominos Cut-Throat and sign in with your new password.');
 });
 
@@ -192,7 +188,8 @@ router.post(['/register','/login'],limit,async(req,res)=>{
     }
   }
   const user=await User.findOne({email:address}).select('+password');
-  if(!user || !await user.comparePassword(password)) return res.status(401).json({error:'Invalid email or password.'});
+  const passwordValid=user ? await user.comparePassword(password) : (await bcrypt.compare(password,DUMMY_HASH),false);
+  if(!user || !passwordValid) return res.status(401).json({error:'Invalid email or password.'});
   if(!user.isVerified)return res.status(403).json({error:'Verify your email before signing in. You can request a new link.'});
   if(user.bannedUntil && user.bannedUntil>new Date()) return res.status(403).json({error:'This account is temporarily suspended.'});
   return issue(user,res);
@@ -261,6 +258,7 @@ async function deleteUserAccount(objectId){
     User.deleteOne({_id:objectId})
   ]);
   invalidateUserSessions(objectId);
+  gameEvents.emit('revokeUser',acctId);
   require('./finishers').invalidateStyle?.(acctId);
 }
 router.post('/delete-account',limit,async(req,res)=>{
@@ -268,14 +266,16 @@ router.post('/delete-account',limit,async(req,res)=>{
   if(!password || Buffer.byteLength(password)>72) return res.status(400).json({error:'Enter your password to confirm deletion.'});
   const objectId=req.userId.slice(5);
   const user=await User.findById(objectId).select('+password');
-  if(!user || !await user.comparePassword(password)) return res.status(401).json({error:'Invalid password.'});
+  const passwordValid=user ? await user.comparePassword(password) : (await bcrypt.compare(password,DUMMY_HASH),false);
+  if(!user || !passwordValid) return res.status(401).json({error:'Invalid password.'});
   await deleteUserAccount(user._id);
   res.sendStatus(204);
 });
 router.post('/logout',async(req,res)=>{
   await Session.deleteOne({_id:req.sessionId});
   invalidateSession(req.sessionId);
+  gameEvents.emit('revokeUser',req.userId);
   res.sendStatus(204);
 });
 router.use((error,req,res,next)=>res.status(500).json({error:'Account service unavailable.'}));
-module.exports={router,identify,resolve,deleteUserAccount};
+module.exports={router,identify,resolve,deleteUserAccount,DUMMY_HASH};

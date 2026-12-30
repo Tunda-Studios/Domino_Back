@@ -5,6 +5,31 @@ const gameEvents = require("../events/gameEvents");
 const notifyTurn  = require('../helpers/notifs');
 const { catalog } = require('../services/catalog');
 const wardrobe=require('../services/wardrobe');
+const { createRateLimiter } = require('../helpers/rateLimit');
+
+const userOrIp = req => req.userId || req.ip;
+const practiceLimiter = createRateLimiter({ windowMs: 600000, max: 20, keyFn: userOrIp });
+const createGameLimiter = createRateLimiter({ windowMs: 600000, max: 30, keyFn: userOrIp });
+const statsLimiter = createRateLimiter({ windowMs: 60000, max: 60, keyFn: userOrIp });
+const finishersLimiter = createRateLimiter({ windowMs: 60000, max: 60, keyFn: userOrIp });
+
+const bodyOf = req => (req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {});
+const INTERNAL_ERROR_NAMES = new Set([
+  'TypeError', 'ReferenceError', 'RangeError', 'SyntaxError',
+  'MongoError', 'MongoServerError', 'MongoNetworkError', 'MongoTimeoutError',
+  'MongooseError', 'VersionError', 'DocumentNotFoundError'
+]);
+function sendGameError(res, err, fallback = 'Request failed') {
+  if (!err) return res.status(400).json({ error: fallback });
+  if (err.name === 'CastError' || err.name === 'ValidationError') {
+    return res.status(400).json({ error: fallback });
+  }
+  if (INTERNAL_ERROR_NAMES.has(err.name) || typeof err.code === 'number') {
+    console.error('Game route error:', err);
+    return res.status(500).json({ error: fallback });
+  }
+  return res.status(err.status || 400).json({ error: err.message || fallback });
+}
 
 router.use((req,res,next) => {
   if (!req.userId) return res.status(401).json({error:'Missing x-user-id'});
@@ -15,9 +40,9 @@ const requireAccount = (req, res, next) => req.profile ? next() : res.status(401
 
 router.use(require('../services/storeBilling').identity);
 router.use('/games/:id/chat',require('./chat'));
-router.get('/stats',require('../services/stats'));
+router.get('/stats',statsLimiter,require('../services/stats'));
 router.use('/friends',require('./friends'));
-router.use('/finishers',require('./finishers'));
+router.use('/finishers',finishersLimiter,require('./finishers'));
 
 // Local guest IDs are bearer credentials. Never publish another player's ID.
 function seatId(game,id) {
@@ -90,11 +115,12 @@ async function view(game,userId,ctx) {
 
 router.post('/quick',requireAccount,async(req,res)=>{
   try{
-    const game=await gameService.quickMatch(req.userId,req.profile?.displayName||req.body?.displayName||'Guest',null,req.body?.turnSeconds,req.body?.matchRule);
+    const body=bodyOf(req);
+    const game=await gameService.quickMatch(req.userId,req.profile?.displayName||body.displayName||'Guest',null,body.turnSeconds,body.matchRule);
     gameEvents.emit('update',game);
     res.json(await view(game,req.userId));
   }catch(e){
-    res.status(400).json({error:e.message});
+    sendGameError(res,e,'Could not join quick match');
   }
 });
 router.post('/games/:id/cancel-quick',requireAccount,async(req,res)=>{
@@ -113,31 +139,33 @@ router.post('/games/:id/leave',requireAccount,async(req,res)=>{
   }catch{res.status(409).json({error:'Refresh room'});}
 });
 
-router.post('/practice', async (req,res) => {
+router.post('/practice', practiceLimiter, async (req,res) => {
   try {
-    const game = await gameService.practice(req.userId,req.profile?.displayName,req.body?.maxPlayers??4,req.body?.matchRule);
+    const body = bodyOf(req);
+    const game = await gameService.practice(req.userId,req.profile?.displayName,body.maxPlayers??4,body.matchRule);
     res.json(await view(game,req.userId));
   } catch (e) {
-    res.status(400).json({ error: e.message });
+    sendGameError(res, e, 'Could not start practice game');
   }
 });
 
-router.post('/games', requireAccount, async (req, res) => {
+router.post('/games', requireAccount, createGameLimiter, async (req, res) => {
   try {
+    const body = bodyOf(req);
     const game = await gameService.createGame({
-      mode: req.body.mode || "cutthroat",
-      matchRule: req.body.matchRule,
-      turnSeconds:req.body.turnSeconds,
+      mode: body.mode || "cutthroat",
+      matchRule: body.matchRule,
+      turnSeconds: body.turnSeconds,
       ownerUserId: req.userId,
-      ownerName: req.profile?.displayName || req.body.displayName,
-      maxPlayers: req.body.maxPlayers || 4
+      ownerName: req.profile?.displayName || body.displayName,
+      maxPlayers: body.maxPlayers || 4
     });
 
     gameEvents.emit("update", game);
 
     res.json(await view(game,req.userId));
   } catch (e) {
-    res.status(400).json({ error: e.message });
+    sendGameError(res, e, 'Could not create game');
   }
 });
 
@@ -163,7 +191,7 @@ router.get('/games', async (req, res) => {
     }
     res.json({ games:await Promise.all(games.map(g=>view(g,req.userId,ctx))) });
   } catch (e) {
-    res.status(400).json({ error: e.message });
+    sendGameError(res, e, 'Could not load games');
   }
 });
 
@@ -176,17 +204,18 @@ router.get('/games/:id', async (req, res) => {
 
 router.post('/games/:id/join', requireAccount, async (req, res) => {
   try {
+    const body = bodyOf(req);
     const game = await gameService.joinGame({
       gameId: req.params.id,
       userId: req.userId,
-      displayName: req.profile?.displayName || req.body.displayName
+      displayName: req.profile?.displayName || body.displayName
     });
 
     gameEvents.emit("update", game);
     
     res.json(await view(game,req.userId));
   } catch (e) {
-    res.status(400).json({ error: e.message });
+    sendGameError(res, e, 'Could not join game');
   }
 });
 
@@ -199,13 +228,13 @@ router.post('/games/:id/start', requireAccount, async (req, res) => {
 
     res.json(await view(game,req.userId));
   } catch (e) {
-    res.status(400).json({ error: e.message });
+    sendGameError(res, e, 'Could not start game');
   }
 });
 
 router.post('/games/:id/move', async (req, res) => {
   try {
-    const {tile,end,action,revision} = req.body;
+    const {tile,end,action,revision} = bodyOf(req);
     const game = await gameService.playMove({
       gameId:req.params.id,userId:req.userId,tile,end,action,revision,isAccount:Boolean(req.profile)
     });
@@ -216,7 +245,7 @@ router.post('/games/:id/move', async (req, res) => {
     res.json(await view(game,req.userId));
   }
   catch (e) {
-    res.status(e.status || 400).json({ error: e.message });
+    sendGameError(res, e, 'Could not apply move');
   }
 });
 
@@ -261,13 +290,13 @@ router.get('/games-inbox', async (req, res) => {
 
     res.json({ games: result });
   } catch (e) {
-    res.status(400).json({ error: e.message });
+    sendGameError(res, e, 'Could not load inbox');
   }
 });
 
 // Acknowledging a snapshot must not change the turn, game revision or inbox order.
 router.post('/games/:id/seen',requireAccount,async(req,res)=>{
-  const through=req.body?.through;
+  const through=bodyOf(req).through;
   if(!Number.isSafeInteger(through)||through<1) return res.sendStatus(400);
   const result=await Game.updateOne({_id:req.params.id,practice:false,mode:'cutthroat',
     'players.userId':req.userId,$expr:{$gte:[{$size:'$moves'},through]}},

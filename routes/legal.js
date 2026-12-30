@@ -1,7 +1,9 @@
 const express = require('express');
+const bcrypt = require('bcryptjs');
 const validator = require('validator');
 const User = require('../models/user');
 const auth = require('./auth');
+const { createRateLimiter } = require('../helpers/rateLimit');
 
 const router = express.Router();
 router.get('/app-ads.txt',(req,res)=>{
@@ -9,19 +11,24 @@ router.get('/app-ads.txt',(req,res)=>{
   if(!/^pub-\d{16}$/.test(publisher)) return res.sendStatus(404);
   res.type('text/plain').send(`google.com, ${publisher}, DIRECT, f08c47fec0942fa0\n`);
 });
-const attempts = new Map();
 
-function limit(req, res, next) {
-  const now = Date.now();
-  for (const [ip, a] of attempts) if (a.until <= now) attempts.delete(ip);
-  const a = attempts.get(req.ip) || { until: now + 600000, count: 0 };
-  attempts.set(req.ip, a);
-  if (++a.count > 20) return res.status(429).send(layout('Too many requests', '<p>Please wait a few minutes and try again.</p>'));
-  next();
+const limit = createRateLimiter({
+  windowMs: 600000,
+  max: 20,
+  onLimit: (req, res) => res.status(429).send(layout('Too many requests', '<p>Please wait a few minutes and try again.</p>')),
+});
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 function supportEmail() {
-  return process.env.SUPPORT_EMAIL || process.env.EMAIL_USER || 'support@tundastudios.com';
+  return escapeHtml(process.env.SUPPORT_EMAIL || process.env.EMAIL_USER || 'support@tundastudios.com');
 }
 
 function layout(title, body) {
@@ -130,7 +137,8 @@ router.post('/delete-account', limit, express.urlencoded({ extended: false, limi
     return res.status(400).type('html').send(deleteForm('Enter a valid email address and password.', true));
   }
   const user = await User.findOne({ email }).select('+password');
-  if (!user || !(await user.comparePassword(password))) {
+  const passwordValid = user ? await user.comparePassword(password) : (await bcrypt.compare(password, auth.DUMMY_HASH), false);
+  if (!user || !passwordValid) {
     return res.status(401).type('html').send(deleteForm('Invalid email or password.', true));
   }
   await auth.deleteUserAccount(user._id);
