@@ -2,7 +2,7 @@
 
 - `catalog.js` backfills `words` from the published preset list and honors disabled paid entries. Word IDs, text and prices come from `catalog.seed.json`.
 
-- `catalog.js` appends Caribbean nations to the original stock wardrobe. `wardrobe.quote` preserves clothing IDs 1–8 and accessory IDs. Additional apparel uses 1000 + 100 × slot + choice.
+- `catalog.js` appends `countryThemes` from `countryTiles.seed.json` to the 14 stored tile finishes at read time. Flag IDs 14–267 match Unity CountryPips atlas order. One price applies to every country set. `catalog.js` appends Caribbean nations to the original stock wardrobe. `wardrobe.quote` preserves clothing IDs 1–8 and accessory IDs. Additional apparel uses 1000 + 100 × slot + choice. `wardrobe.characterTypes` defines the free optional look index 13. `normalize` preserves it for legacy saves and `quote` validates it separately.
 
 - `admobSSV.js` validates signed AdMob callbacks and configured units. `rewardedAds.js` issues account-bound tickets, reports status and credits verified callbacks to the Coin wallet.
 

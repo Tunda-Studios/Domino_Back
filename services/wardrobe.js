@@ -4,16 +4,25 @@
 // slots 4..6 use non-overlapping IDs 100 + (slot - 4) * 16 + choice.
 const defaultSizes=require('../catalog.seed.json').wardrobe.choices.map(list=>list.length);
 const prices=require('../catalog.seed.json').wardrobe.prices;
+// Optional index 13 is a free character type, outside the priced wardrobe catalog.
+const characterTypes=Object.freeze(['Male','Female']);
 function normalize(look,previous=[]){
-  if(!Array.isArray(look) || ![10,12].includes(look.length)) return look;
-  return [...look,...defaultSizes.slice(look.length).map((_,i)=>previous?.[look.length+i]??0)];
+  if(!Array.isArray(look) || ![10,12,13].includes(look.length)) return look;
+  const result=[...look,...defaultSizes.slice(look.length).map((_,i)=>previous?.[look.length+i]??0)];
+  if(previous?.length===14) result.push(previous[13]);
+  return result;
 }
 function quote(look,owned=[],config=null){
   const sizes=Array.isArray(config?.choices) && config.choices.length===defaultSizes.length &&
     config.choices.every(list=>Array.isArray(list) && list.length>0)
     ? config.choices.map(list=>list.length)
     : defaultSizes;
-  const normalized=normalize(look);
+  let normalized=normalize(look);
+  if(Array.isArray(normalized) && normalized.length===14){
+    const type=normalized[13];
+    if(!Number.isInteger(type) || type<0 || type>=characterTypes.length)return null;
+    normalized=normalized.slice(0,13);
+  }
   if(!Array.isArray(normalized) || (normalized.length!==0 && normalized.length!==sizes.length)) return null;
   if(normalized.some((v,i)=>!Number.isInteger(v)||v<0||v>=sizes[i])) return null;
   const slotPrices=Array.isArray(config?.prices) && config.prices.length===prices.length ? config.prices : prices;
@@ -31,4 +40,4 @@ function quote(look,owned=[],config=null){
   });
   return {items,cost,currency};
 }
-module.exports={prices,quote,normalize};
+module.exports={prices,quote,normalize,characterTypes};

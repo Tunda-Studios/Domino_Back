@@ -106,7 +106,7 @@ function snapshot(item,earned,account,c) {
   // IAP disabled for v1.0: const packs=activePacks(c);
   const clothingPrices=c.wardrobe?.prices||wardrobe.prices;
   const clothingCurrency=c.wardrobe?.currency||'Coins';
-  return {character:wardrobe.normalize(item?.character||[]),clothing:item?.clothing||[],clothingPrices,clothingCurrency,
+  return {characterTypes:wardrobe.characterTypes,character:wardrobe.normalize(item?.character||[]),clothing:item?.clothing||[],clothingPrices,clothingCurrency,
     catalog:c,prices:c.effects.map(e=>e.price),themePrices:c.themes.map(e=>e.price),
     placementPrices:c.placements.map(p=>p.price),
     ownedWords,equippedWord:c.words[item?.equippedWord]?.enabled && ownedWords.includes(item.equippedWord)?item.equippedWord:0,

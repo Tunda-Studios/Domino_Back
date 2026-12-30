@@ -1,5 +1,10 @@
 const mongoose=require('mongoose');
 const defaults=require('../catalog.seed.json');
+const countries=require('../countryTiles.seed.json');
+// Append only. Flag IDs 14 onward match the Unity CountryPips atlas.
+const countryThemes=countries.flags.map(({flag,name})=>Object.freeze({
+  flag,name,enabled:true,price:countries.price,currency:countries.currency
+}));
 const Settings=mongoose.model('DominoSettings',new mongoose.Schema({
   _id:String,coinEconomyVersion:Number,dailyCoins:{type:[Number],default:undefined},roundReward:Number,winBonus:Number,bots:[String],
   themes:[mongoose.Schema.Types.Mixed],effects:[mongoose.Schema.Types.Mixed],
@@ -252,7 +257,10 @@ async function catalog(){
   if(ttl>0 && cachedCatalog && now<cachedUntil) return cachedCatalog;
   if(inFlight) return inFlight;
   inFlight=(async()=>{
-    const c=await loadCatalog();
+    const base=await loadCatalog();
+    if(base.themes.length!==14 || !valid(countries.price) || countries.price<=0 || countries.currency!=='Coins')
+      throw Error('Invalid country tile catalog');
+    const c={...base,themes:base.themes.concat(countryThemes)};
     if(ttl>0){
       cachedCatalog=c;
       cachedUntil=Date.now()+ttl;
