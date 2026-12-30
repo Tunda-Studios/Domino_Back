@@ -36,6 +36,13 @@ function invalidateUserSessions(objectId){
   const target=String(objectId);
   for(const [k,v] of sessionCache) if(v.userId===target) sessionCache.delete(k);
 }
+function cacheSession(id,session,now=Date.now()){
+  if(sessionCache.size>=SESSION_CACHE_MAX){
+    for(const [k,v] of sessionCache) if(v.expiresAt<=now) sessionCache.delete(k);
+    if(sessionCache.size>=SESSION_CACHE_MAX) sessionCache.delete(sessionCache.keys().next().value);
+  }
+  sessionCache.set(id,{session,userId:String(session.user._id),expiresAt:now+SESSION_CACHE_TTL_MS});
+}
 async function resolve(header) {
   if(!/^Bearer sess_[a-f0-9]{64}$/.test(header||'')) return null;
   const id=digest(header.slice(7));
@@ -62,11 +69,7 @@ async function resolve(header) {
   if(!session?.user?.isVerified || session.version!==session.user.sessionVersion) return null;
   if(session.user.bannedUntil && new Date(session.user.bannedUntil).getTime()>now) return null;
   session.id=session._id;
-  if(sessionCache.size>=SESSION_CACHE_MAX){
-    for(const [k,v] of sessionCache) if(v.expiresAt<=now) sessionCache.delete(k);
-    if(sessionCache.size>=SESSION_CACHE_MAX) sessionCache.delete(sessionCache.keys().next().value);
-  }
-  sessionCache.set(id,{session,userId:String(session.user._id),expiresAt:now+SESSION_CACHE_TTL_MS});
+  cacheSession(id,session,now);
   return session;
 }
 async function identify(req,res,next) {
@@ -82,13 +85,25 @@ async function identify(req,res,next) {
 }
 async function issue(user,res){
   const token='sess_'+crypto.randomBytes(32).toString('hex');
-  await Session.create({_id:digest(token),user:user._id,version:user.sessionVersion,expires:new Date(Date.now()+7*86400000)});
+  const sessionId=digest(token);
+  const expires=new Date(Date.now()+7*86400000);
   const player=profile(user);
-  const [last,recaps]=await Promise.all([
+  const [,last,recaps]=await Promise.all([
+    Session.create({_id:sessionId,user:user._id,version:user.sessionVersion,expires}),
     Game.findOne({'players.userId':player.id,mode:'cutthroat',status:{$in:['waiting','in_progress']},
       $or:[{turnDeadline:null},{turnDeadline:{$gt:new Date()}}]}).sort({updatedAt:-1}).select('_id').lean(),
     require('../services/recap').unread(player.id)
   ]);
+  cacheSession(sessionId,{
+    _id:sessionId,id:sessionId,version:user.sessionVersion,expires,
+    user:{
+      _id:user._id,displayName:user.displayName,email:user.email,
+      providers:Array.isArray(user.providers)?user.providers.map(p=>({provider:p.provider})):[],
+      isVerified:user.isVerified,sessionVersion:user.sessionVersion,
+      preferences:user.preferences?.toObject?user.preferences.toObject():user.preferences,
+      bannedUntil:user.bannedUntil,mutedUntil:user.mutedUntil
+    }
+  });
   res.set('Cache-Control','no-store').json({token,player,gameId:last?._id?String(last._id):undefined,recaps});
 }
 const mail=require('../services/accountMail');
