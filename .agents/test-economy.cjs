@@ -3,47 +3,197 @@ const assert=require('node:assert/strict');
 const mongoose=require('mongoose');
 const crypto=require('node:crypto');
 const express=require('express');
-const seed=require('../catalog.seed.json');
-const {catalog,prior}=require('../services/catalog');
+const {catalog,invalidateCatalog,prior}=require('../services/catalog');
+const wardrobe=require('../services/wardrobe');
 const {playMove}=require('../services/gameService');
 const shop=require('../routes/finishers');
 
-function legacy(){
-  const old=structuredClone(seed);
-  delete old.coinEconomyVersion;
-  old._id='shop';
-  old.roundReward=10;
-  old.winBonus=15;
-  old.wardrobe.prices=[10,15,15,10];
-  old.wardrobe.features=old.wardrobe.features.slice(0,10);
-  old.wardrobe.choices=old.wardrobe.choices.slice(0,10);
-  old.wardrobe.defaultLook=old.wardrobe.defaultLook.slice(0,10);
-  const prices={Jade:40,Mango:35,Coral:50,Mahogany:65,Obsidian:90,
-    Voltage:30,'Gold Spark':20,'Voltage Arc':35};
-  for(const entry of [...old.placements,...old.effects,...old.themes]){
-    if(Object.hasOwn(prices,entry.name)) entry.price=prices[entry.name];
-  }
-  for(const id of [3,4]){
-    old.effects[id].price=0;
-    old.effects[id].currency='free';
-  }
-  return old;
+function makeShopDoc(){
+  const themes=Array.from({length:14},(_,i)=>({
+    name:i===0?'Classic':`Theme ${i}`,
+    enabled:true,
+    price:i===0?0:(i===5?350:i===7?200:i===10?1100:100),
+    currency:i===0?'free':'Coins',
+  }));
+  const countryThemes=Array.from({length:254},(_,i)=>({
+    name:`Country ${i}`,
+    flag:`C${String(i).padStart(3,'0')}`,
+    enabled:true,
+    price:500,
+    currency:'Coins',
+  }));
+  const effects=[
+    {name:'None',subtitle:'Standard finish',enabled:true,price:0,currency:'free'},
+    {name:'Voltage',subtitle:'Electric burst',enabled:true,price:500,currency:'Coins'},
+    {name:'Inferno',subtitle:'Fiery slam',enabled:true,price:60,currency:'Rubies'},
+    {name:'Super Slam',subtitle:'Heavy drop',enabled:true,price:1500,currency:'Coins'},
+    {name:'Raise the Roof',subtitle:'Celebration',enabled:true,price:2000,currency:'Coins'},
+  ];
+  const placements=[
+    {name:'Classic',subtitle:'Standard drop',enabled:true,price:0,currency:'free'},
+    {name:'Gold Spark',subtitle:'Golden flash',enabled:true,price:250,currency:'Coins'},
+    {name:'Voltage Arc',subtitle:'Electric arc',enabled:true,price:400,currency:'Coins'},
+    {name:'Nova',subtitle:'Ruby burst',enabled:true,price:40,currency:'Rubies'},
+  ];
+  const words=[
+    {name:'Classic',enabled:true,price:0,currency:'free'},
+    {name:'Boom',enabled:true,price:150,currency:'Coins'},
+    {name:'Domino!',enabled:true,price:20,currency:'Rubies'},
+  ];
+  const nations=['Classic','Jamaica','Trinidad','Barbados'];
+  const features=[
+    'Complexion','Hairstyle','Hair Colour','Eyes','Facial Hair','Glasses',
+    'Hat','Shirt','Pants','Shoes','Watch','Chain','Bangles',
+  ];
+  const choices=[
+    ['Light','Tan','Deep'],
+    ['Short','Braids'],
+    ['Black','Brown'],
+    ['Brown','Hazel'],
+    ['None','Beard'],
+    ['None','Shades'],
+    ...Array.from({length:4},()=>nations.slice()),
+    ['None','Gold','Silver'],
+    ['None','Cuban','Rope'],
+    ['None','Gold','Beaded'],
+  ];
+  return {
+    _id:'shop',
+    coinEconomyVersion:3,
+    dailyCoins:[5,10,10,10,15,15,20],
+    roundReward:5,
+    winBonus:20,
+    bots:['Bot A','Bot B','Bot C'],
+    themes,
+    countryThemes,
+    effects,
+    placements,
+    words,
+    wardrobe:{
+      currency:'Coins',
+      characterTypes:['Male','Female'],
+      prices:[75,100,100,75,150,200,125],
+      features,
+      nations,
+      choices,
+      defaultLook:Array(13).fill(0),
+    },
+    rubyPacks:[
+      {id:'domino_rubies_60',enabled:true,amount:60},
+    ],
+    rules:{
+      targetWins:6,
+      handSize:7,
+      maxPip:6,
+      quickSeconds:30,
+      blitzSeconds:10,
+      privateTimers:[60,300,36000],
+      seatOptions:[2,3,4],
+      leaderboardLimit:20,
+    },
+    moderation:{
+      blockedWords:['badword'],
+      maxMessageLength:200,
+      maxHistory:50,
+      maxReportReasonLength:500,
+      reportSnapshotSize:20,
+      reportRateLimit:5,
+      reportWindowMs:60000,
+    },
+  };
 }
 
-test('new defaults and fixed historical formula',()=>{
+function stubShopDoc(t,doc){
+  const Settings=mongoose.model('DominoSettings');
+  const origFindById=Settings.findById;
+  Settings.findById=(id)=>({
+    lean:async()=>id==='shop' ? (doc ? structuredClone(doc) : null) : null,
+  });
+  invalidateCatalog();
+  t.after(()=>{
+    Settings.findById=origFindById;
+    invalidateCatalog();
+  });
+}
+
+test('fixed historical reward formula',()=>{
   assert.equal(prior(3,1),45);
-  assert.deepEqual([seed.roundReward,seed.winBonus],[5,20]);
-  assert.equal(seed.dailyCoins.reduce((a,b)=>a+b),85);
-  assert.deepEqual(seed.wardrobe.prices,[75,100,100,75,150,200]);
-  const prices=list=>list.filter(e=>e.currency==='Coins').map(e=>e.price);
-  assert.deepEqual(prices(seed.themes),[350,200,500,750,1100]);
-  assert.deepEqual(prices(seed.effects),[500,60,1500,2000]);
-  assert.deepEqual([seed.effects[3].name,seed.effects[3].price,seed.effects[3].currency],['Super Slam',1500,'Coins']);
-  assert.deepEqual([seed.effects[4].name,seed.effects[4].price,seed.effects[4].currency],['Raise the Roof',2000,'Coins']);
-  assert.deepEqual(prices(seed.placements),[250,400]);
+  assert.equal(prior(0,0),0);
 });
 
-test('local catalog upgrade, historical earnings and account purchases',
+test('catalog rejects missing domino_settings shop document',async t=>{
+  stubShopDoc(t,null);
+  await assert.rejects(catalog(),/Missing domino_settings shop document/);
+});
+
+test('catalog rejects invalid shop documents',async t=>{
+  const missingCountries=makeShopDoc();
+  delete missingCountries.countryThemes;
+  stubShopDoc(t,missingCountries);
+  await assert.rejects(catalog(),/Invalid or missing country tile catalog/);
+
+  const dupFlags=makeShopDoc();
+  dupFlags.countryThemes[1].flag=dupFlags.countryThemes[0].flag;
+  stubShopDoc(t,dupFlags);
+  await assert.rejects(catalog(),/Invalid or missing country tile catalog/);
+
+  const badWardrobe=makeShopDoc();
+  delete badWardrobe.wardrobe.characterTypes;
+  stubShopDoc(t,badWardrobe);
+  await assert.rejects(catalog(),/Invalid wardrobe configuration/);
+
+  const badRules=makeShopDoc();
+  badRules.rules.targetWins=0;
+  stubShopDoc(t,badRules);
+  await assert.rejects(catalog(),/Invalid rules configuration/);
+
+  const badModeration=makeShopDoc();
+  badModeration.moderation.reportWindowMs=100;
+  stubShopDoc(t,badModeration);
+  await assert.rejects(catalog(),/Invalid moderation configuration/);
+});
+
+test('catalog loads valid 14+254=268 shop document from DB without seed files',async t=>{
+  const doc=makeShopDoc();
+  stubShopDoc(t,doc);
+  const loaded=await catalog();
+  assert.equal(loaded.themes.length,268);
+  assert.equal(loaded.countryThemes,undefined);
+  assert.equal(loaded.themes[14].flag,'C000');
+  assert.equal(loaded.themes[267].flag,'C253');
+  assert.equal(loaded.effects.length,5);
+  assert.equal(loaded.placements.length,4);
+  assert.equal(loaded.words.length,3);
+  assert.deepEqual(loaded.wardrobe.characterTypes,['Male','Female']);
+  assert.equal(loaded.wardrobe.features.length,13);
+  assert.equal(loaded.wardrobe.prices.length,7);
+  assert.equal(loaded.dailyCoins.length,7);
+  assert.equal(loaded.bots.length,3);
+  assert.equal(loaded.rubyPacks.length,1);
+});
+
+test('wardrobe.quote and normalize enforce DB wardrobe config',()=>{
+  const cfg=makeShopDoc().wardrobe;
+  assert.equal(wardrobe.quote(Array(13).fill(0),[],null),null);
+  assert.equal(wardrobe.quote(Array(13).fill(0),[],{...cfg,characterTypes:null}),null);
+
+  // Hat=1 (id 1, price 75), Shirt=3 (id 1103, price 100), Watch=1 (id 101, price 150), Bangles=2 (id 134, price 125)
+  const look=[0,0,0,0,0,0, 1,3,0,0, 1,0,2, 1];
+  const full=wardrobe.quote(look,[],cfg);
+  assert.deepEqual(full,{items:[1,1103,101,134],cost:450,currency:'Coins'});
+
+  const partial=wardrobe.quote(look,[1,101],cfg);
+  assert.deepEqual(partial,{items:[1103,134],cost:225,currency:'Coins'});
+
+  // Invalid character type (slot 13) rejected
+  assert.equal(wardrobe.quote([...Array(13).fill(0),2],[],cfg),null);
+
+  // Legacy 10-slot look normalized to 13 slots + preserved slot 13
+  const prev=[0,0,0,0,0,0, 0,0,0,0, 2,1,2, 1];
+  assert.deepEqual(wardrobe.normalize(Array(10).fill(0),prev),[0,0,0,0,0,0,0,0,0,0,2,1,2,1]);
+});
+
+test('local catalog reads, historical earnings and account purchases',
   {skip:!process.env.DOMINO_TEST_MONGO_PORT},async t=>{
   const port=process.env.DOMINO_TEST_MONGO_PORT;
   assert.match(port,/^\d{1,5}$/);
@@ -54,40 +204,12 @@ test('local catalog upgrade, historical earnings and account purchases',
   const Inventory=mongoose.model('FinisherInventory'), Game=mongoose.model('Game');
   const account='acct-test';
   await Inventory.create({_id:account,themes:[5],spent:40,dailyTotal:800,rubies:60});
-  await config.insertOne(legacy());
-  const expected={...seed,_id:'shop'};
-  for(const c of await Promise.all([catalog(),catalog(),catalog()])) assert.deepEqual(c,expected);
+  await config.insertOne(makeShopDoc());
+  const loaded=await catalog();
+  assert.equal(loaded.themes.length,268);
   await config.updateOne({_id:'shop'},{$set:{'themes.5.price':40}});
   assert.equal((await catalog()).themes[5].price,40);
-  const custom=legacy();
-  custom.coinEconomyVersion=1;
-  custom.roundReward=12;
-  custom.themes[5].price=23;
-  custom.effects[1].currency='Rubies';
-  custom.placements[1].name='Custom';
-  custom.wardrobe.prices[0]=19;
-  await config.replaceOne({_id:'shop'},custom);
-  const after=await catalog();
-  assert.deepEqual([after.roundReward,after.winBonus],[12,15]);
-  assert.equal(after.themes[5].price,23);
-  assert.deepEqual(after.effects[1],custom.effects[1]);
-  assert.deepEqual(after.placements[1],custom.placements[1]);
-  assert.deepEqual(after.wardrobe.prices,[19,100,100,75,150,200]);
-  assert.equal(after.coinEconomyVersion,3);
-  assert.deepEqual([after.effects[3].price,after.effects[3].currency],[1500,'Coins']);
-  assert.deepEqual([after.effects[4].price,after.effects[4].currency],[2000,'Coins']);
-  const liveV2=structuredClone(seed);
-  liveV2._id='shop';
-  liveV2.coinEconomyVersion=2;
-  liveV2.effects[3]={...liveV2.effects[3],price:999,currency:'Coins'};
-  liveV2.effects[4]={...liveV2.effects[4],price:0,currency:'free'};
-  await config.replaceOne({_id:'shop'},liveV2);
-  const afterV2=await catalog();
-  assert.equal(afterV2.coinEconomyVersion,3);
-  assert.deepEqual([afterV2.effects[3].price,afterV2.effects[3].currency],[999,'Coins']);
-  assert.deepEqual([afterV2.effects[4].price,afterV2.effects[4].currency],[2000,'Coins']);
-  await config.deleteOne({_id:'shop'});
-  assert.equal((await catalog()).coinEconomyVersion,3);
+  await config.updateOne({_id:'shop'},{$set:{'themes.5.price':350}});
 
   const app=express();
   app.use(express.json(),(req,res,next)=>{req.userId=account;req.profile={id:account};next();},shop);

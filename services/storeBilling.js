@@ -5,7 +5,6 @@ const {GoogleAuth} = require('google-auth-library');
 const {Environment,SignedDataVerifier} = require('@apple/app-store-server-library');
 const WalletTransaction = require('../models/walletTransaction');
 
-const pack = {id:'domino_rubies_60', amount:60};
 const hash = value => createHash('sha256').update(value).digest('hex');
 const env = process.env;
 const live = env.DOMINO_STORE_MODE==='production';
@@ -52,14 +51,14 @@ function checkGoogle(data,account) {
       data.obfuscatedExternalAccountId!==account || (live ? data.purchaseType!=null : data.purchaseType!==0))
     throw new Error('Invalid Google purchase');
 }
-function checkApple(data,account,targetPack=pack) {
-  if (!data.transactionId || data.type!=='Consumable' || data.productId!==targetPack.id ||
+function checkApple(data,account,targetPack) {
+  if (!targetPack?.id || !data.transactionId || data.type!=='Consumable' || data.productId!==targetPack.id ||
       data.bundleId!==env.APPLE_BUNDLE_ID || data.revocationDate!=null || data.quantity!==1 ||
       data.appAccountToken?.toLowerCase()!==account || data.environment!==(live?Environment.PRODUCTION:Environment.SANDBOX))
     throw new Error('Invalid Apple transaction');
 }
 
-async function verify(store,proof,account,targetPack=pack) {
+async function verify(store,proof,account,targetPack) {
   if (!configured(store) || !account || !targetPack?.id || typeof proof!=='string' || !proof.length || proof.length>32000)
     throw new Error('Invalid request');
   if (store==='google') {
@@ -119,4 +118,4 @@ async function reconcileRefund({store, receiptHash, status='refunded', meta={}})
   return { matched: true, userId: original.userId, deducted: amount, balanceAfter };
 }
 
-module.exports={pack,hash,identity,configured,verify,verifyAppleNotification,reconcileRefund,checkApple,checkGoogle};
+module.exports={hash,identity,configured,verify,verifyAppleNotification,reconcileRefund,checkApple,checkGoogle};

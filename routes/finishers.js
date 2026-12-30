@@ -95,8 +95,7 @@ function notifyCosmeticChange(userId){
     .catch(err=>console.error('Cosmetic WS notify failed:',err.message));
 }
 function activePacks(c){
-  const list=(c.rubyPacks||[]).filter(p=>p.enabled).map(({id,amount})=>({id,amount}));
-  return list.length?list:[billing.pack];
+  return c.rubyPacks.filter(p=>p.enabled).map(({id,amount})=>({id,amount}));
 }
 function snapshot(item,earned,account,c) {
   const themes=union(free(c.themes),item?.themes);
@@ -104,9 +103,9 @@ function snapshot(item,earned,account,c) {
   const ownedPlacements=union(free(c.placements),item?.placements);
   const ownedWords=union(free(c.words),item?.words);
   // IAP disabled for v1.0: const packs=activePacks(c);
-  const clothingPrices=c.wardrobe?.prices||wardrobe.prices;
-  const clothingCurrency=c.wardrobe?.currency||'Coins';
-  return {characterTypes:wardrobe.characterTypes,character:wardrobe.normalize(item?.character||[]),clothing:item?.clothing||[],clothingPrices,clothingCurrency,
+  const clothingPrices=c.wardrobe.prices;
+  const clothingCurrency=c.wardrobe.currency;
+  return {characterTypes:c.wardrobe.characterTypes,character:wardrobe.normalize(item?.character||[]),clothing:item?.clothing||[],clothingPrices,clothingCurrency,
     catalog:c,prices:c.effects.map(e=>e.price),themePrices:c.themes.map(e=>e.price),
     placementPrices:c.placements.map(p=>p.price),
     ownedWords,equippedWord:c.words[item?.equippedWord]?.enabled && ownedWords.includes(item.equippedWord)?item.equippedWord:0,

@@ -28,7 +28,7 @@ Verification links last one hour. Password reset links last 15 minutes. A new re
 
 ### Playing Choose Home to sign out. Each app launch asks for sign-in again. Guest profiles stay separate from registered accounts. Guest is the path to existing device-based practice games. The last active table, inventory and seat preferences are restored for a registered account on login. Offline mode still uses local preferences.
 
-MongoDB stores settings in the `domino_settings` collection under `_id: "shop"`. The backend inserts `catalog.seed.json` only on first use. Edit the document to change names, enabled flags, prices, currencies, practice bot names, roundReward and winBonus. Reopen the shop to refresh. A purchase using an old price is rejected. The reward applied at round completion stays with that round.
+MongoDB stores settings in the `domino_settings` collection under `_id: "shop"`. The backend reads and strictly validates this document directly from MongoDB on load (failing fast if missing or malformed). Edit the document to change names, enabled flags, prices, currencies, countryThemes, wardrobe options, practice bot names, roundReward, winBonus, rules, or moderation settings. Reopen the shop to refresh. A purchase using an old price is rejected. The reward applied at round completion stays with that round.
 
 Theme and effect array positions are stable Unity artwork IDs. Keep their order and length. Hide a listing with enabled=false. Keep the first item in each list free and enabled. Use currency free with price 0, or Coins or Rubies with a positive integer price. Additional artwork and animations require a client update.
 
@@ -42,7 +42,7 @@ After login, Home shows the seven daily Coin amounts. Select Claim to collect on
 
 The default reward is 5 Coins per finished practice or live Cutthroat round plus 20 for winning the round. With wins alone, clothing takes 3–4 rounds per piece (75 or 100 Coins). Gold Spark and Voltage Arc take 10 and 16 wins (250 and 400 Coins), and Voltage takes 20 (500 Coins). Mango, Jade, Coral, Mahogany and Obsidian cost 200, 350, 500, 750 and 1,100 Coins. Free items, Ruby prices and pack amounts stay the same.
 
-On first catalog access the backend upgrades unversioned and version 1 settings to `coinEconomyVersion: 2`. It updates the old 10/15 reward pair together and changes matching default Coin prices only. Custom prices, renamed listings, earned balances, ownership and spending carry over. Set the version to 2 before rollout to keep a complete legacy price list unchanged. To test on a disposable loopback MongoDB server, set `DOMINO_TEST_MONGO_PORT` and run `node --test .agents/test-economy.cjs`.
+Economy settings are read directly from `domino_settings._id = "shop"` without automatic migrations. Run `node --test .agents/test-economy.cjs` to verify catalog validation and wardrobe quoting; set `DOMINO_TEST_MONGO_PORT` to a disposable loopback MongoDB server to also run the database integration tests.
 
 ## Mobile setup before testing
 
