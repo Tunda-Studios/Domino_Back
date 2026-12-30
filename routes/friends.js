@@ -63,11 +63,22 @@ router.post('/',friendsLimiter,async(req,res)=>{
   const {action,room}=req.body||{};
   const code=typeof req.body?.code==='string'?req.body.code.trim().toUpperCase():'';
   const fail=error=>res.status(409).json({error});
-  if(!/^[A-F0-9]{12}$/.test(code))return fail('Enter a 12-character friend code.');
-  const peer=await User.findOne({friendCode:code,isVerified:true},'_id').lean();
-  if(!peer)return fail('Friend code not found.');
+  let peer;
+  if(action==='request' && req.body.username!=null){
+    if(code)return fail('Choose either username or friend code.');
+    const name=typeof req.body.username==='string'?req.body.username.trim().normalize('NFC'):'';
+    if(!User.validName(name))return fail('Enter a valid 2-16 character username.');
+    const matches=await User.byName(name);
+    if(matches.length>1)return fail('Several players share this name. Use their friend code.');
+    peer=matches[0];
+    if(!peer?.isVerified)return fail('Username not found.');
+  }else{
+    if(!/^[A-F0-9]{12}$/.test(code))return fail('Enter a 12-character friend code.');
+    peer=await User.findOne({friendCode:code,isVerified:true},'_id').lean();
+    if(!peer)return fail('Friend code not found.');
+  }
   const other='acct-'+peer._id;
-  if(other===me)return fail('Use a different player’s code.');
+  if(other===me)return fail('Choose another player.');
   const members=[me,other].sort(),_id=members.join(':');
   if(action==='request'){
     if(await User.exists({$or:[{_id:me.slice(5),blockedUsers:other},{_id:peer._id,blockedUsers:me}]}))

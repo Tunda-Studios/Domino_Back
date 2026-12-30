@@ -37,6 +37,8 @@ const userSchema = new mongoose.Schema(
       type: String,
     },
 
+    // Legacy profiles may share a display name. Claim new names atomically.
+    nameClaimed: Boolean,
     // Visible in Unity + Domino game
     displayName: {
       type: String,
@@ -122,6 +124,17 @@ const userSchema = new mongoose.Schema(
 
 
 
+
+const nameCollation={locale:'en',strength:2,normalization:true};
+userSchema.index({displayName:1,_id:1},{name:'player_name_lookup',collation:nameCollation});
+userSchema.index({displayName:1,nameClaimed:1},{
+  name:'claimed_player_name',unique:true,collation:nameCollation,partialFilterExpression:{nameClaimed:true}
+});
+userSchema.statics.nameCollation=nameCollation;
+userSchema.statics.validName=name=>typeof name==='string' && /^[\p{L}\p{N} _.-]{2,16}$/u.test(name);
+userSchema.statics.byName=function(displayName){
+  return this.find({displayName},'_id isVerified').collation(nameCollation).limit(2).lean();
+};
 
 // Password hashing
 userSchema.pre('save', async function (next) {

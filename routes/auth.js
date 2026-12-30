@@ -189,15 +189,18 @@ router.post(['/register','/login'],limit,async(req,res)=>{
     return res.status(400).json({error:'Check email and password length.'});
   const address=email.trim().toLowerCase();
   if(req.path==='/register'){
-    if(password.length<12 || typeof displayName!=='string' || !/^[\p{L}\p{N} _.-]{2,16}$/u.test(displayName.trim()))
+    const name=typeof displayName==='string' ? displayName.trim().normalize('NFC') : '';
+    if(password.length<12 || !User.validName(name))
       return res.status(400).json({error:'Use a 2-16 character name and a password of at least 12 characters.'});
     try {
       await User.init();
-      const user=await User.create({email:address,password,displayName:displayName.trim(),username:crypto.randomUUID()});
+      if((await User.byName(name)).length)return res.status(409).json({error:'That username is taken. Choose another.'});
+      const user=await User.create({email:address,password,displayName:name,nameClaimed:true,username:crypto.randomUUID()});
       try {await sendLink(user,false);}
       catch {return res.status(503).json({error:'Email unavailable. Use Resend verification to try again.'});}
       return res.status(202).json({message:'Check your email to activate your account, then sign in.'});
     } catch(e){
+      if(e.code===11000 && e.keyPattern?.displayName)return res.status(409).json({error:'That username is taken. Choose another.'});
       if(e.code!==11000 && e.name!=='ValidationError') throw e;
       return res.status(400).json({error:'Check email or sign in to your existing account.'});
     }
