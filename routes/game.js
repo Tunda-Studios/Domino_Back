@@ -119,10 +119,17 @@ async function view(game,userId,ctx) {
   return state;
 }
 
+function notifyTurnIfReady(game, actorUserId) {
+  if (!game || game.practice || game.status !== 'in_progress' || game.phase !== 'playing') return;
+  const next = game.players?.[game.currentTurnIndex];
+  if (next && next.userId !== actorUserId) notifyTurn(next.userId, game);
+}
+
 router.post('/quick',requireAccount,async(req,res)=>{
   try{
     const body=bodyOf(req);
     const game=await gameService.quickMatch(req.userId,req.profile?.displayName||body.displayName||'Guest',null,body.turnSeconds,body.matchRule);
+    notifyTurnIfReady(game,req.userId);
     gameEvents.emit('update',game);
     res.json(await view(game,req.userId));
   }catch(e){
@@ -228,6 +235,7 @@ router.post('/games/:id/join', requireAccount, async (req, res) => {
 router.post('/games/:id/start', requireAccount, async (req, res) => {
   try {
     const game = await gameService.startGame(req.params.id,req.userId);
+    notifyTurnIfReady(game, req.userId);
 
      //  Broadcast
     gameEvents.emit("update", game);
@@ -244,9 +252,7 @@ router.post('/games/:id/move', async (req, res) => {
     const game = await gameService.playMove({
       gameId:req.params.id,userId:req.userId,tile,end,action,revision,isAccount:Boolean(req.profile)
     });
-    const next = game.players[game.currentTurnIndex];
-    if (game.phase==='playing' && !game.practice && next && next.userId!==req.userId && game.status==='in_progress')
-      notifyTurn(next.userId,game);
+    notifyTurnIfReady(game, req.userId);
     gameEvents.emit('update',game);
     res.json(await view(game,req.userId));
   }
