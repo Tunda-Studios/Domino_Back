@@ -29,6 +29,14 @@ function sendGameError(res, err, fallback = 'Request failed') {
     console.error('Game route error:', err);
     return res.status(500).json({ error: fallback });
   }
+  if (err.code === 'GAME_LIMIT_REACHED') {
+    return res.status(err.status || 403).json({
+      error: err.message || fallback,
+      code: err.code,
+      activeGames: err.activeGames,
+      maxActiveGames: err.maxActiveGames
+    });
+  }
   return res.status(err.status || 400).json({ error: err.message || fallback });
 }
 
@@ -316,7 +324,7 @@ router.get('/games-inbox', async (req, res) => {
       };
     });
 
-    res.json({ games: result });
+    res.json({ games: result, maxActiveGames: gameService.MAX_FREE_ACTIVE_GAMES });
   } catch (e) {
     sendGameError(res, e, 'Could not load inbox');
   }

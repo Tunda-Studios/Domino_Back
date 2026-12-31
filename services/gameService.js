@@ -4,6 +4,36 @@ const Game = require('../models/game');
 const User = require('../models/user');
 const gameEvents = require('../events/gameEvents');
 
+const MAX_FREE_ACTIVE_GAMES = 5;
+
+// Subscription tier (disabled for v1.0 — uncomment when subscriptions launch):
+// const MAX_SUBSCRIBER_ACTIVE_GAMES = 25;
+// async function isSubscriber(userId) {
+//   if (!userId?.startsWith('acct-')) return false;
+//   const user = await User.findById(userId.slice(5), 'subscription').lean();
+//   return Boolean(user?.subscription?.active && (!user.subscription.expiresAt || user.subscription.expiresAt > new Date()));
+// }
+
+async function enforceActiveGameLimit(userId) {
+  const now = new Date();
+  const activeCount = await Game.countDocuments({
+    'players.userId': userId,
+    status: { $in: ['waiting', 'in_progress'] },
+    $or: [{ turnDeadline: null }, { turnDeadline: { $gt: now } }]
+  });
+  const limit = MAX_FREE_ACTIVE_GAMES;
+  // Subscription override (disabled for v1.0):
+  // const limit = (await isSubscriber(userId)) ? MAX_SUBSCRIBER_ACTIVE_GAMES : MAX_FREE_ACTIVE_GAMES;
+  if (activeCount >= limit) {
+    const err = new Error(`You can have up to ${limit} active games at once. Finish or leave a table in My tables first.`);
+    err.status = 403;
+    err.code = 'GAME_LIMIT_REACHED';
+    err.activeGames = activeCount;
+    err.maxActiveGames = limit;
+    throw err;
+  }
+}
+
 function normalizeMatchRule(rule) {
   if (!rule || rule === 'first_to_6') return 'first_to_6';
   if (rule === 'cutthroat' || rule === 'teams') return rule;
@@ -19,6 +49,7 @@ async function createGame({ mode, ownerUserId, ownerName, maxPlayers, turnSecond
   if (mode==='cutthroat' && !ruleConfig.seatOptions.includes(seats)) throw Error('Choose two to four seats');
   if (!Number.isSafeInteger(duration) || duration < 30 || duration > 604800)
     throw Error('Turn duration must be between 30 seconds and 7 days');
+  await enforceActiveGameLimit(ownerUserId);
   const game = new Game({
     turnSeconds: duration,
     mode,
@@ -34,21 +65,24 @@ async function createGame({ mode, ownerUserId, ownerName, maxPlayers, turnSecond
 
 async function joinGame({ gameId, userId, displayName }) {
   const preview = await Game.findOne({ _id: gameId, practice: false, quick: { $ne: true }, status: 'waiting' }, 'players.userId').lean();
-  if (preview && preview.players?.length && !preview.players.some(p => p.userId === userId)) {
-    const seatedIds = preview.players.map(p => p.userId).filter(id => typeof id === 'string' && id !== userId);
-    const seatedObjectIds = seatedIds.filter(id => /^acct-[a-f\d]{24}$/i.test(id)).map(id => id.slice(5));
-    const blockQueries = [];
-    if (/^acct-[a-f\d]{24}$/i.test(userId) && seatedIds.length) {
-      blockQueries.push({ _id: userId.slice(5), blockedUsers: { $in: seatedIds } });
+  if (preview && !preview.players?.some(p => p.userId === userId)) {
+    if (preview.players?.length) {
+      const seatedIds = preview.players.map(p => p.userId).filter(id => typeof id === 'string' && id !== userId);
+      const seatedObjectIds = seatedIds.filter(id => /^acct-[a-f\d]{24}$/i.test(id)).map(id => id.slice(5));
+      const blockQueries = [];
+      if (/^acct-[a-f\d]{24}$/i.test(userId) && seatedIds.length) {
+        blockQueries.push({ _id: userId.slice(5), blockedUsers: { $in: seatedIds } });
+      }
+      if (seatedObjectIds.length) {
+        blockQueries.push({ _id: { $in: seatedObjectIds }, blockedUsers: userId });
+      }
+      if (blockQueries.length && await User.exists({ $or: blockQueries })) {
+        const err = new Error('Cannot join this room');
+        err.status = 403;
+        throw err;
+      }
     }
-    if (seatedObjectIds.length) {
-      blockQueries.push({ _id: { $in: seatedObjectIds }, blockedUsers: userId });
-    }
-    if (blockQueries.length && await User.exists({ $or: blockQueries })) {
-      const err = new Error('Cannot join this room');
-      err.status = 403;
-      throw err;
-    }
+    await enforceActiveGameLimit(userId);
   }
   // Adding the seat and checking capacity must be one write.
   const joined = await Game.findOneAndUpdate({
@@ -84,6 +118,7 @@ async function practice(userId,name='You',maxPlayers=4,matchRule) {
   const rule = normalizeMatchRule(matchRule);
   const seats = rule === 'teams' ? 4 : maxPlayers;
   if(!config.rules.seatOptions.includes(seats))throw Error('Invalid practice size');
+  await enforceActiveGameLimit(userId);
   const game = new Game({
     mode:'cutthroat', matchRule:rule, practice:true, maxPlayers:seats, ownerUserId:userId,
     players:[name,...config.bots.slice(0,seats-1)].map((displayName,i) => ({
@@ -234,9 +269,10 @@ async function quickMatch(userId,displayName,leaveId,turnSeconds,matchRule){
         room.ownerUserId=room.players[0].userId;
         return await room.save();
       }
+      if(room && room.players.some(p=>p.userId===userId))return room;
+      await enforceActiveGameLimit(userId);
       if(!room)return await Game.create({mode:'cutthroat',matchRule:rule,quick:true,queueKey,
         ownerUserId:userId,turnSeconds:duration,players:[{userId,displayName}]});
-      if(room.players.some(p=>p.userId===userId))return room;
       room.players.push({userId,displayName});
       if(room.players.length===4){
         room.queueKey=undefined;
@@ -412,7 +448,8 @@ async function nudgeGame(gameId, userId) {
   throw err;
 }
 
-module.exports = { normalizeMatchRule, quickMatch, leaveGame,
+module.exports = { MAX_FREE_ACTIVE_GAMES, enforceActiveGameLimit,
+  normalizeMatchRule, quickMatch, leaveGame,
   createGame, joinGame, startGame, playMove, practice,
   nudgeGame, nudgeState
 };
