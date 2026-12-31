@@ -36,11 +36,19 @@ function parsePemKey(raw) {
   if (!raw || typeof raw !== 'string') return null;
   let trimmed = raw.trim();
   if (!trimmed) return null;
-  if (trimmed.includes('\\n')) {
-    trimmed = trimmed.replace(/\\n/g, '\n');
-  }
   if (!trimmed.includes('-----BEGIN')) {
     trimmed = Buffer.from(trimmed, 'base64').toString('utf8').trim();
+  }
+  if (trimmed.includes('\\n')) {
+    trimmed = trimmed.replace(/\\r\\n/g, '\n').replace(/\\n/g, '\n');
+  }
+  trimmed = trimmed.trim();
+  const match = trimmed.match(/^(-----BEGIN [A-Z0-9 ]+-----)([\s\S]+?)(-----END [A-Z0-9 ]+-----)$/);
+  if (match) {
+    const [, header, body, footer] = match;
+    const cleanBody = body.replace(/\s+/g, '');
+    const wrapped = (cleanBody.match(/.{1,64}/g) || []).join('\n');
+    return `${header}\n${wrapped}\n${footer}\n`;
   }
   return trimmed;
 }
