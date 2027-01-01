@@ -9,7 +9,10 @@ const {createRateLimiter}=require('../helpers/rateLimit');
 const digest=value=>crypto.createHash('sha256').update(value).digest('hex');
 const Session=mongoose.model('LoginSession',new mongoose.Schema({
   version:{type:Number,default:0}, _id:String, user:{type:mongoose.Schema.Types.ObjectId,ref:'User',required:true},
-  expires:{type:Date,expires:0,required:true}
+  // Legacy sessions use MongoDB TTL. A remembered device has a separate
+  // revocable credential and only its rotating access token expires.
+  expires:{type:Date,expires:0},
+  accessHash:{type:String,unique:true,sparse:true},accessUntil:Date
 }));
 const limit=createRateLimiter({windowMs:600000,max:30,message:'Try again later.'});
 function defaultPreferences(pref={}){
@@ -30,7 +33,9 @@ const SESSION_CACHE_TTL_MS=5000;
 const SESSION_CACHE_MAX=2000;
 const sessionCache=new Map();
 function invalidateSession(sessionId){
-  if(sessionId) sessionCache.delete(sessionId);
+  if(!sessionId)return;
+  sessionCache.delete(sessionId);
+  for(const [key,entry] of sessionCache)if(entry.session._id===sessionId)sessionCache.delete(key);
 }
 function invalidateUserSessions(objectId){
   const target=String(objectId);
@@ -51,7 +56,7 @@ async function resolve(header) {
   if(cached){
     if(now<cached.expiresAt){
       const {session}=cached;
-      if(session.expires && new Date(session.expires).getTime()<=now){
+      if(new Date(session.accessUntil??session.expires).getTime()<=now){
         sessionCache.delete(id);
         return null;
       }
@@ -63,7 +68,10 @@ async function resolve(header) {
     }
     sessionCache.delete(id);
   }
-  const session=await Session.findOne({_id:id,expires:{$gt:new Date(now)}})
+  const session=await Session.findOne({$or:[
+    {_id:id,expires:{$gt:new Date(now)}},
+    {accessHash:id,accessUntil:{$gt:new Date(now)}}
+  ]})
     .populate('user','displayName email providers isVerified sessionVersion preferences bannedUntil mutedUntil')
     .lean();
   if(!session?.user?.isVerified || session.version!==session.user.sessionVersion) return null;
@@ -83,28 +91,31 @@ async function identify(req,res,next) {
   } else if(req.userId?.startsWith('acct-')) return res.sendStatus(401);
   next();
 }
-async function issue(user,res){
+async function issue(user,res,remember=false,device=null){
   const token='sess_'+crypto.randomBytes(32).toString('hex');
-  const sessionId=digest(token);
+  const hash=digest(token);
   const expires=new Date(Date.now()+7*86400000);
   const player=profile(user);
-  const [,last,recaps]=await Promise.all([
-    Session.create({_id:sessionId,user:user._id,version:user.sessionVersion,expires}),
+  const [last,recaps]=await Promise.all([
     Game.findOne({'players.userId':player.id,mode:'cutthroat',status:{$in:['waiting','in_progress']},
       $or:[{turnDeadline:null},{turnDeadline:{$gt:new Date()}}]}).sort({updatedAt:-1}).select('_id').lean(),
     require('../services/recap').unread(player.id)
   ]);
-  cacheSession(sessionId,{
-    _id:sessionId,id:sessionId,version:user.sessionVersion,expires,
-    user:{
-      _id:user._id,displayName:user.displayName,email:user.email,
-      providers:Array.isArray(user.providers)?user.providers.map(p=>({provider:p.provider})):[],
-      isVerified:user.isVerified,sessionVersion:user.sessionVersion,
-      preferences:user.preferences?.toObject?user.preferences.toObject():user.preferences,
-      bannedUntil:user.bannedUntil,mutedUntil:user.mutedUntil
-    }
-  });
-  res.set('Cache-Control','no-store').json({token,player,gameId:last?._id?String(last._id):undefined,recaps});
+  let deviceToken;
+  if(device){
+    // Never recreate a device after concurrent sign-out or password reset.
+    const result=await Session.updateOne({_id:device._id,version:user.sessionVersion,accessHash:device.accessHash},
+      {$set:{accessHash:hash,accessUntil:expires}});
+    if(!result.matchedCount)return res.sendStatus(409);
+    invalidateSession(device._id);
+  }else if(remember){
+    deviceToken='device_'+crypto.randomBytes(32).toString('hex');
+    await Session.create({_id:digest(deviceToken),user:user._id,version:user.sessionVersion,
+      accessHash:hash,accessUntil:expires});
+  }else{
+    await Session.create({_id:hash,user:user._id,version:user.sessionVersion,expires});
+  }
+  res.set('Cache-Control','no-store').json({token,deviceToken,player,gameId:last?._id?String(last._id):undefined,recaps});
 }
 const mail=require('../services/accountMail');
 const bcrypt=require('bcryptjs');
@@ -138,7 +149,8 @@ async function sendLink(user,reset){
   const filter={_id:user._id};
   if(!reset) filter.isVerified=false;
   const result=await User.updateOne(filter,{$set:{[key]:user[key],[expiry]:user[expiry]}});
-  if(result.modifiedCount) await mail.deliver(user.email,reset?'reset-password':'verify-email',raw);
+  if(!result.modifiedCount)throw new Error('Account unavailable for email verification');
+  await mail.deliver(user.email,reset?'reset-password':'verify-email',raw);
 }
 router.post(['/forgot-password','/resend-verification'],limit,async(req,res)=>{
   const address=typeof req.body?.email==='string'?req.body.email.trim().toLowerCase():'';
@@ -199,7 +211,7 @@ router.post(['/register','/login'],limit,async(req,res)=>{
       try {await sendLink(user,false);}
       catch(err) {
         console.error('Dominos Cut-Throat verification email failed:',err?.code||err?.message||'unknown');
-        return res.status(503).json({error:'Email unavailable. Use Resend verification to try again.'});
+        return res.status(503).json({verificationEmailFailed:true,error:'Email unavailable. Use Resend verification to try again.'});
       }
       return res.status(202).json({message:'Check your email to activate your account, then sign in.'});
     } catch(e){
@@ -213,7 +225,17 @@ router.post(['/register','/login'],limit,async(req,res)=>{
   if(!user || !passwordValid) return res.status(401).json({error:'Invalid email or password.'});
   if(!user.isVerified)return res.status(403).json({error:'Verify your email before signing in. You can request a new link.'});
   if(user.bannedUntil && user.bannedUntil>new Date()) return res.status(403).json({error:'This account is temporarily suspended.'});
-  return issue(user,res);
+  return issue(user,res,req.body?.rememberDevice===true);
+});
+router.post('/resume',limit,async(req,res)=>{
+  const header=req.get('authorization');
+  if(!/^Device device_[a-f0-9]{64}$/.test(header||''))return res.sendStatus(401);
+  const device=await Session.findOne({_id:digest(header.slice(7)),accessHash:{$exists:true}})
+    .populate('user','displayName email providers isVerified sessionVersion preferences bannedUntil').lean();
+  const user=device?.user;
+  if(!user?.isVerified || user.sessionVersion!==device.version)return res.sendStatus(401);
+  if(user.bannedUntil && new Date(user.bannedUntil)>new Date())return res.sendStatus(403);
+  return issue(user,res,false,device);
 });
 router.use(identify,(req,res,next)=>req.profile?next():res.sendStatus(401));
 router.get('/me',(req,res)=>res.json(req.profile));
