@@ -1,5 +1,7 @@
 # services
 
+- `accountMail.js` sends account links via SMTP with STARTTLS. `checkAvailability` shares brief health checks without sending mail.
+
 - `catalog.js` loads and strictly validates `domino_settings` (`_id: "shop"`) directly from MongoDB (no seed files or schema migrations), concatenating the 14 base `themes` with the 254 `countryThemes` (flag IDs 14–267 matching Unity CountryPips atlas order) into 268 themes at read time. Uses short-TTL in-memory caching (configurable via `CATALOG_CACHE_TTL_MS`, disabled by default when `DOMINO_TEST_MONGO_PORT` is set), in-flight promise coalescing, and `invalidateCatalog`. `prior` preserves the historical reward rates for older matches.
 
 - `admobSSV.js` validates signed AdMob callbacks and configured units. `rewardedAds.js` issues account-bound tickets, reports status and credits verified callbacks to the Coin wallet.

@@ -22,7 +22,7 @@ Register with a display name, email address and password. Verify the email befor
 
 ### Email setup
 
-Set DOMINO_PUBLIC_URL to the public HTTPS origin hosting the Domino backend. The local default points to this computer only. Set EMAIL_USER to an authorized sender and configure BREVO_SMTP_SERVER, BREVO_SMTP_LOGIN and BREVO_SMTP_PASSWORD in the ignored .env. DOMINO_MAIL_ENV can reference an existing local dotenv file for those four values. An explicit BREVO_API_KEY in Domino's own environment selects Brevo HTTPS delivery instead. Keep keys out of source control.
+Set DOMINO_PUBLIC_URL to the public HTTPS origin hosting the Domino backend. The local default points to this computer only. Set EMAIL_USER to an authorized sender and configure BREVO_SMTP_SERVER, BREVO_SMTP_LOGIN and BREVO_SMTP_PASSWORD in Azure App Service settings or the ignored local .env. DOMINO_MAIL_ENV can reference an existing local dotenv file for those four values. Account mail uses SMTP with STARTTLS on port 587. Keep credentials out of source control.
 
 Verification links last one hour. Password reset links last 15 minutes. A new request supersedes the earlier link. A successful reset revokes previous sessions. Login still requires verification. Run node test-accounts.cjs to exercise the flows against isolated data with captured mail.
 

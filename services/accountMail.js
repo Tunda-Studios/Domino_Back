@@ -12,7 +12,20 @@ function settings(){
   const value=key=>env[key]||shared[key];
   const sender=value('EMAIL_USER')||DEFAULT_SENDER;
   return {sender,host:value('BREVO_SMTP_SERVER')||'smtp-relay.brevo.com',user:value('BREVO_SMTP_LOGIN'),
-    pass:value('BREVO_SMTP_PASSWORD'),key:value('BREVO_API_KEY')};
+    pass:value('BREVO_SMTP_PASSWORD')};
+}
+function smtp({host,user,pass}){
+  if(!host||!user||!pass)throw Error('Missing SMTP settings');
+  return nodemailer.createTransport({host,port:587,requireTLS:true,auth:{user,pass},
+    connectionTimeout:5000,greetingTimeout:5000,socketTimeout:8000});
+}
+let probe,healthyUntil=0;
+async function checkAvailability(){
+  if(Date.now()<healthyUntil)return;
+  if(!probe)probe=smtp(settings()).verify()
+    .then(()=>{healthyUntil=Date.now()+15000;})
+    .finally(()=>{probe=null;});
+  await probe;
 }
 function base(){
   return accountOrigin(process.env)+'/api/auth';
@@ -37,17 +50,13 @@ async function deliver(to,kind,token){
     '<p>If you did not request this, ignore this email.</p>'+
     '<hr style="border:none;border-top:1px solid #1b4d50;margin:24px 0">'+
     '<p style="font-size:13px;color:#b8d4d6;margin-bottom:0">'+FOOTER_NOTE+'</p></div>';
-  const {sender,host,user,pass,key}=settings();
-  if(key){
-    const response=await fetch('https://api.brevo.com/v3/smtp/email',{method:'POST',redirect:'error',
-      headers:{'api-key':key,'content-type':'application/json'},signal:AbortSignal.timeout(10000),
-      body:JSON.stringify({sender:{name:SENDER_NAME,email:sender},to:[{email:to}],subject:title,
-        htmlContent:html,textContent:text})});
-    if(!response.ok) throw Error('Brevo HTTP '+response.status);
-    return;
+  const config=settings();
+  try {
+    await smtp(config).sendMail({from:{name:SENDER_NAME,address:config.sender},to,subject:title,text,html});
+    healthyUntil=Date.now()+15000;
+  } catch(err){
+    healthyUntil=0;
+    throw err;
   }
-  if(!host||!user||!pass)throw Error('Missing SMTP settings');
-  const transport=nodemailer.createTransport({host,port:587,auth:{user,pass}});
-  await transport.sendMail({from:{name:SENDER_NAME,address:sender},to,subject:title,text,html});
 }
-module.exports={deliver};
+module.exports={deliver,checkAvailability};

@@ -156,13 +156,22 @@ router.post(['/forgot-password','/resend-verification'],limit,async(req,res)=>{
   const address=typeof req.body?.email==='string'?req.body.email.trim().toLowerCase():'';
   if(!validator.isEmail(address))return res.status(400).json({error:'Enter your email address.'});
   const reset=req.path==='/forgot-password';
-  const user=await User.findOne({email:address});
-  if(user && (reset||!user.isVerified)){
-    // Keep the HTTP response independent of provider latency and account existence.
-    sendLink(user,reset).catch(err=>console.error('Dominos Cut-Throat email delivery failed:',err?.code||err?.message||'unknown'));
+  // Mask normal lookup and SMTP latency even when no email should be sent.
+  const minimumDelay=new Promise(resolve=>setTimeout(resolve,2000));
+  let unavailable=false;
+  try {
+    const user=await User.findOne({email:address});
+    if(user && (reset||!user.isVerified))await sendLink(user,reset);
+    else await mail.checkAvailability();
+  } catch(err){
+    console.error('Dominos Cut-Throat email delivery failed:',err?.code||'unknown');
+    // Never disclose mailbox-specific SMTP rejections to unauthenticated callers.
+    unavailable=err?.command!=='RCPT TO' && !err?.rejected?.length;
   }
-  res.json({message:reset?'If registered, check your email for a password reset link.':
-    'If verification is pending, check your email for a new link.'});
+  await minimumDelay;
+  if(unavailable)return res.status(503).json({error:'Email unavailable. Please try again later.'});
+  res.json({message:reset?'If registered, check your inbox or spam for a reset link.':
+    'If verification is pending, check your inbox or spam for a new link.'});
 });
 router.get(['/verify-email','/verify-email/:token'],limit,async(req,res)=>{
   const token=req.params.token||req.query.token;
@@ -210,7 +219,7 @@ router.post(['/register','/login'],limit,async(req,res)=>{
       const user=await User.create({email:address,password,displayName:name,nameClaimed:true,username:crypto.randomUUID()});
       try {await sendLink(user,false);}
       catch(err) {
-        console.error('Dominos Cut-Throat verification email failed:',err?.code||err?.message||'unknown');
+        console.error('Dominos Cut-Throat verification email failed:',err?.code||'unknown');
         return res.status(503).json({verificationEmailFailed:true,error:'Email unavailable. Use Resend verification to try again.'});
       }
       return res.status(202).json({message:'Check your email to activate your account, then sign in.'});
